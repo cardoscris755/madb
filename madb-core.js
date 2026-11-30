@@ -453,6 +453,8 @@
       if (parts.length && !t.partition) E(p + '.partitions', 'a tabela "' + t.name + '" tem partições mas não define "partition" (método e colunas).');
     });
 
+    /* formas (quadros e textos) do diagrama */
+    model.shapes = (Array.isArray(raw.shapes) ? raw.shapes : []).filter(function (s) { return isObj(s) && (s.kind === 'rect' || s.kind === 'text') && isFinite(+s.x) && isFinite(+s.y); }).map(function (s, i) { return { id: typeof s.id === 'string' && s.id ? s.id : 'h' + (i + 1), kind: s.kind, x: +s.x, y: +s.y, w: +s.w || 240, h: +s.h || 160, text: String(s.text == null ? '' : s.text), color: String(s.color || '#facc15') }; });
     /* organizações salvas (posições das tabelas com nome) */
     model.layouts = (Array.isArray(raw.layouts) ? raw.layouts : []).filter(function (l) { return isObj(l) && typeof l.name === 'string' && isObj(l.pos); }).map(function (l) { return { name: String(l.name), pos: clone(l.pos) }; });
     /* enums */
@@ -511,6 +513,7 @@
     if (model.enums && model.enums.length) o.enums = clone(model.enums);
     if (model.functions && model.functions.length) o.functions = clone(model.functions);
     if (model.layouts && model.layouts.length) o.layouts = clone(model.layouts);
+    if (model.shapes && model.shapes.length) o.shapes = clone(model.shapes);
     o.tables = model.tables.map(function (t) {
       var r = { id: t.id, name: t.name, schema: t.schema, x: t.x, y: t.y };
       if (t.comment) r.comment = t.comment;
