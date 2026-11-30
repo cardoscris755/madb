@@ -237,6 +237,12 @@ header{padding:8px 14px;gap:14px}
 .relt .rcard{font-size:11px;font-weight:700;color:var(--accent);border:1px solid var(--accent);border-radius:99px;padding:1px 7px;white-space:nowrap}
 .relt .rr2{font-size:11px;color:var(--muted);margin-top:3px}
 .relt .rtvazio{font-size:12px;color:var(--muted);padding:6px 2px}
+.relt .racts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:7px;padding-top:7px;border-top:1px dashed var(--line)}
+.relt .racts select{font-size:12px;padding:3px 6px;max-width:100%}
+.relt .racts .ru{font-size:12px;display:flex;gap:4px;align-items:center;color:var(--muted)}
+.relt .rnova{border-style:dashed}
+.relt .rnovaG{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
+.relt .rnovaG select{font-size:12px;padding:4px 6px;min-width:0}
 </style>
 </head>
 <body>
@@ -1487,8 +1493,9 @@ function organizarGrade(){
     x0+=subs*(W+OG.GAP_COL)-OG.GAP_COL+OG.GAP_SCHEMA;
   });
 }
-/* ---------- painel de relacionamentos da tabela selecionada (à direita) ---------- */
-let relHidden=false,relLastSel=undefined;
+/* ---------- painel de relacionamentos da tabela selecionada (à direita), com edição ---------- */
+let relHidden=false,relLastSel=undefined,RELS=[],relTab={};
+const DEL_OPTS=['NO ACTION','CASCADE','SET NULL','RESTRICT'];
 function relacionamentosDe(t){
   const pkCount=t.cols.filter(z=>z.pk).length;
   const saindo=[],chegando=[];
@@ -1497,56 +1504,120 @@ function relacionamentosDe(t){
     const o=tOf(c.ref.t);if(!o)return;
     const oc=cOf(o,c.ref.c);
     const um=c.uq||(c.pk&&pkCount===1);
-    saindo.push({col:c.name,o:o,oCol:oc?oc.name:'?',card:um?'1:1':'N:1',del:c.del||'NO ACTION'});
+    saindo.push({tipo:'col',dono:t,obj:c,col:c.name,o:o,oCol:oc?oc.name:'?',card:um?'1:1':'N:1',del:c.del||'NO ACTION',unica:!!c.uq,saida:true});
   });
   (t.constraints||[]).forEach(k=>{
     if(k.kind!=='fk'||!k.ref)return;
     const o=tOf(k.ref.t);if(!o)return;
     const cols=k.cols.map(id=>{const c=cOf(t,id);return c?c.name:'?'}).join(', ');
     const ocs=k.ref.cols.map(id=>{const c=cOf(o,id);return c?c.name:'?'}).join(', ');
-    saindo.push({col:cols,o:o,oCol:ocs,card:'N:1',del:k.del||'NO ACTION',composta:true});
+    saindo.push({tipo:'con',dono:t,obj:k,col:cols,o:o,oCol:ocs,card:'N:1',del:k.del||'NO ACTION',composta:true,saida:true});
   });
   S.tables.forEach(o=>{
     o.cols.forEach(c=>{
       if(!c.ref||c.ref.t!==t.id)return;
       const tc=cOf(t,c.ref.c);
       const um=c.uq||(c.pk&&o.cols.filter(z=>z.pk).length===1);
-      chegando.push({col:c.name,o:o,oCol:tc?tc.name:'?',card:um?'1:1':'1:N',del:c.del||'NO ACTION'});
+      chegando.push({tipo:'col',dono:o,obj:c,col:c.name,o:o,oCol:tc?tc.name:'?',card:um?'1:1':'1:N',del:c.del||'NO ACTION',saida:false});
     });
     (o.constraints||[]).forEach(k=>{
       if(k.kind!=='fk'||!k.ref||k.ref.t!==t.id)return;
       const cols=k.cols.map(id=>{const c=cOf(o,id);return c?c.name:'?'}).join(', ');
       const tcs=k.ref.cols.map(id=>{const c=cOf(t,id);return c?c.name:'?'}).join(', ');
-      chegando.push({col:cols,o:o,oCol:tcs,card:'1:N',del:k.del||'NO ACTION',composta:true});
+      chegando.push({tipo:'con',dono:o,obj:k,col:cols,o:o,oCol:tcs,card:'1:N',del:k.del||'NO ACTION',composta:true,saida:false});
     });
   });
   return {saindo,chegando};
 }
-function linhaRel(r,dir){
+function ddOpts(sel){return DEL_OPTS.map(v=>'<option'+(v===sel?' selected':'')+'>'+v+'</option>').join('')}
+function linhaRel(r,i){
   const outro=(r.o.schema&&r.o.schema!=='public'?r.o.schema+'.':'')+r.o.name;
-  const campo=dir==='out'?r.col+' → '+outro+'.'+r.oCol:outro+'.'+r.oCol+' ← '+r.col;
-  return '<div class="rrow" data-go="'+r.o.id+'" title="Ir para '+esc(outro)+'">'
-    +'<div class="rr1"><span class="rcamp">'+esc(campo)+'</span><span class="rcard">'+esc(r.card)+'</span></div>'
-    +'<div class="rr2">'+(r.composta?'chave composta · ':'')+'ON DELETE '+esc(r.del)+'</div></div>';
+  const campo=r.saida?r.col+' → '+outro+'.'+r.oCol:outro+'.'+r.oCol+' ← '+r.col;
+  let h='<div class="rrow" data-i="'+i+'"><div class="rr1" data-go="'+r.o.id+'" title="Ir para '+esc(outro)+'"><span class="rcamp">'+esc(campo)+'</span><span class="rcard">'+esc(r.card)+'</span></div>'
+    +'<div class="rr2">'+(r.composta?'chave composta · ':'')+'ON DELETE '+esc(r.del)+'</div>';
+  h+='<div class="racts">'
+    +'<select data-rea="del" title="Regra ao apagar o pai">'+ddOpts(r.del)+'</select>';
+  if(r.saida&&!r.composta){
+    h+='<label class="ru"><input type="checkbox" data-rea="uq"'+(r.unica?' checked':'')+'> única (1:1)</label>';
+    const tSel=relTab[r.obj.id]||r.o.id;
+    h+='<select data-rea="tab" title="Trocar tabela de destino">'+S.tables.map(x=>'<option value="'+x.id+'"'+(x.id===tSel?' selected':'')+'>'+esc((x.schema||'public')+'.'+x.name)+'</option>').join('')+'</select>'
+      +'<select data-rea="col" title="Trocar coluna de destino">'+(tOf(tSel)?tOf(tSel).cols.map(c=>'<option value="'+c.id+'"'+(tSel===r.o.id&&cOf(r.o,r.obj.ref.c)&&c.id===r.obj.ref.c?' selected':'')+'>'+esc(c.name)+'</option>').join(''):'')+'</select>';
+  }
+  h+='<button class="sm danger" data-rea="rm">Remover</button></div></div>';
+  return h;
+}
+function linhaRelNova(t){
+  const cols=t.cols.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
+  const tabs=S.tables.map(x=>'<option value="'+x.id+'">'+esc((x.schema||'public')+'.'+x.name)+'</option>').join('');
+  const tSel=relTab.novo||(S.tables.find(x=>x.id!==t.id)||t).id;
+  const colsDest=(tOf(tSel)?tOf(tSel).cols:[]).map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
+  return '<div class="rrow rnova"><div class="rr2"><b>+ Nova relação desta tabela</b></div>'
+    +'<div class="rnovaG"><select id="rnCol" title="Coluna desta tabela">'+cols+'</select>'
+    +'<select id="rnTab" data-rea="novo-tab" title="Tabela de destino">'+tabs.replace('value="'+tSel+'"','value="'+tSel+'" selected')+'</select>'
+    +'<select id="rnDest" title="Coluna de destino">'+colsDest+'</select>'
+    +'<select id="rnDel" title="Regra ao apagar">'+ddOpts('NO ACTION')+'</select></div>'
+    +'<button class="sm primary" data-rea="novo-criar">Criar relação</button></div>';
 }
 function renderRelT(){
   const el=$('#relt');if(!el)return;
   const t=sel!==null&&sel!==MODEL?tOf(sel):null;
-  if(sel!==relLastSel){relHidden=false;relLastSel=sel}
-  if(!t||relHidden){el.hidden=true;return}
+  if(sel!==relLastSel){relHidden=false;relLastSel=sel;relTab={}}
+  if(!t||relHidden){el.hidden=true;RELS=[];return}
   el.hidden=false;
   const {saindo,chegando}=relacionamentosDe(t);
-  el.innerHTML='<div class="rth"><b>'+esc(t.name)+'</b><span class="rtsc">'+esc(t.schema||'public')+'</span><span class="spacer"></span><button class="sm ghost" data-rt="close" aria-label="Fechar">×</button></div>'
+  RELS=saindo.concat(chegando);
+  let h='<div class="rth"><b>'+esc(t.name)+'</b><span class="rtsc">'+esc(t.schema||'public')+'</span><span class="spacer"></span><button class="sm ghost" data-rt="close" aria-label="Fechar">×</button></div>'
     +'<div class="rtsum">'+saindo.length+' referência(s) saindo · '+chegando.length+' chegando</div>'
-    +'<div class="rtsec">Esta tabela referencia (N:1)</div>'
-    +(saindo.map(r=>linhaRel(r,'out')).join('')||'<div class="rtvazio">Nenhuma chave estrangeira nesta tabela.</div>')
-    +'<div class="rtsec">Referenciada por (1:N)</div>'
-    +(chegando.map(r=>linhaRel(r,'in')).join('')||'<div class="rtvazio">Nenhuma tabela referencia esta.</div>');
+    +'<div class="rtsec">Esta tabela referencia (N:1)</div>';
+  h+=saindo.length?saindo.map((r,i)=>linhaRel(r,i)).join(''):'<div class="rtvazio">Nenhuma chave estrangeira nesta tabela.</div>';
+  h+='<div class="rtsec">Referenciada por (1:N)</div>';
+  h+=chegando.length?chegando.map((r,i)=>linhaRel(r,saindo.length+i)).join(''):'<div class="rtvazio">Nenhuma tabela referencia esta.</div>';
+  h+='<div class="rtsec">Criar</div>'+linhaRelNova(t);
+  el.innerHTML=h;
+}
+/* aplica uma alteração num relacionamento (r = item de RELS) */
+function relAplicarDestino(r,tabId,colId){
+  histBefore(null);
+  const o=tOf(tabId);if(!o)return;
+  if(r.tipo==='col'){r.obj.ref={t:o.id,c:colId||(o.cols[0]&&o.cols[0].id)}}
+  else{r.obj.ref={t:o.id,cols:[colId||(o.cols[0]&&o.cols[0].id)]}}
+}
+function relRemover(r){
+  histBefore(null);
+  if(r.tipo==='col'){r.obj.ref=null;r.obj.del='NO ACTION'}
+  else{r.dono.constraints=r.dono.constraints.filter(x=>x!==r.obj);if(!r.dono.constraints.length)delete r.dono.constraints}
 }
 $('#relt').addEventListener('click',e=>{
   if(e.target.closest('[data-rt=close]')){relHidden=true;renderRelT();return}
-  const row=e.target.closest('[data-go]');
-  if(row)irTabela(row.dataset.go);
+  const go=e.target.closest('[data-go]');
+  if(go&&!e.target.closest('.racts')){irTabela(go.dataset.go);return}
+  const b=e.target.closest('[data-rea]');
+  if(!b)return;
+  const row=b.closest('.rrow');
+  if(b.dataset.rea==='rm'&&row){
+    const r=RELS[+row.dataset.i];if(!r)return;
+    confirmDel('a relação '+r.col+' → '+(r.o.name)+'.'+r.oCol,()=>{relRemover(r);renderAll()});
+  }
+  if(b.dataset.rea==='novo-criar'){
+    const t=tOf(sel);if(!t)return;
+    const c=$('#rnCol'),tb=$('#rnTab'),dc=$('#rnDest'),dl=$('#rnDel');
+    histBefore(null);
+    const col=t.cols.find(x=>x.id===c.value);if(!col)return;
+    col.ref={t:tb.value,c:dc.value};col.del=dl.value;
+    renderAll();
+  }
+});
+$('#relt').addEventListener('change',e=>{
+  const el=e.target,tipo=el.dataset.rea;
+  if(!tipo)return;
+  const row=el.closest('.rrow');
+  if(tipo==='novo-tab'){relTab.novo=el.value;renderRelT();return}
+  if(!row||row.classList.contains('rnova')&&tipo!=='novo-tab')return;
+  const r=RELS[+row.dataset.i];if(!r)return;
+  if(tipo==='del'){histBefore(null);r.obj.del=el.value;renderAll()}
+  else if(tipo==='uq'){histBefore(null);if(el.checked)r.obj.uq=true;else delete r.obj.uq;renderAll()}
+  else if(tipo==='tab'){relTab[r.obj.id]=el.value;renderRelT()}
+  else if(tipo==='col'){relAplicarDestino(r,relTab[r.obj.id]||r.o.id,el.value);relTab[r.obj.id]=null;renderAll()}
 });
 
 /* ---------- barra do diagrama ---------- */
