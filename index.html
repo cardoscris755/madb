@@ -243,6 +243,15 @@ header{padding:8px 14px;gap:14px}
 .relt .rnova{border-style:dashed}
 .relt .rnovaG{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
 .relt .rnovaG select{font-size:12px;padding:4px 6px;min-width:0}
+#layp{left:auto!important;right:12px;top:140px;width:330px;max-height:70vh;overflow:auto}
+#layp .uh{font-weight:650;margin-bottom:10px}
+#layp .pr2{display:flex;gap:6px;align-items:center;margin-bottom:10px}
+#layp .pr2 input{flex:1;min-width:0;padding:6px 8px}
+#layp .lrow{border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin-bottom:6px;background:var(--panel2)}
+#layp .lrow .ln{font-size:13px;font-weight:600}
+#layp .lrow .lm{font-size:11px;color:var(--muted)}
+#layp .lrow .la{display:flex;gap:6px;margin-top:6px}
+#layp .vazio{font-size:12px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -294,6 +303,7 @@ header{padding:8px 14px;gap:14px}
 <div class="pop" id="relp" hidden></div>
 <div class="pop userp" id="salap" hidden></div>
 <div class="relt" id="relt" hidden></div>
+<div class="pop userp layp" id="layp" hidden></div>
 <main>
   <aside>
     <div class="sec">Editor <span id="selName" style="text-transform:none;letter-spacing:0;color:var(--text);font-size:13px;margin-left:6px"></span><span class="spacer"></span><button class="sm ghost" id="bClose" title="Fechar editor">×</button></div>
@@ -307,6 +317,7 @@ header{padding:8px 14px;gap:14px}
         <button class="sm" id="bSchemas" data-tip="Criar, renomear e excluir schemas; mover tabelas para outro schema">Schemas</button>
         <button class="sm" id="bEnum" data-tip="Criar um tipo enum (lista de valores fixos)">+ Enum</button>
         <button class="sm" id="bLayout" data-tip="Organizar em grade por schema: tabelas referenciadas aparecem primeiro, sem sobreposição">Organizar</button>
+        <button class="sm" id="bLayouts" data-tip="Salvar a organização atual com nome, e aplicar ou excluir organizações salvas">Layouts</button>
         <button class="sm" id="bFit" data-tip="Enquadrar tudo na tela">Ajustar</button>
         <span class="sep"></span>
         <button class="sm" id="bUndo" data-tip="Desfazer (Ctrl+Z)">↶</button>
@@ -1620,6 +1631,52 @@ $('#relt').addEventListener('change',e=>{
   else if(tipo==='col'){relAplicarDestino(r,relTab[r.obj.id]||r.o.id,el.value);relTab[r.obj.id]=null;renderAll()}
 });
 
+/* ---------- organizações salvas (layouts): posições das tabelas com nome ---------- */
+function posicoesAtuais(){
+  const pos={};S.tables.forEach(t=>{if(t.x!=null&&t.y!=null)pos[t.id]={x:t.x,y:t.y}});return pos;
+}
+function salvarLayout(nome){
+  histBefore(null);
+  S.layouts=(S.layouts||[]).filter(l=>l.name!==nome).concat([{name:nome,pos:posicoesAtuais()}]);
+  setNotice('Organização "'+nome+'" salva. Ela vai junto com a sala e com o .json.');
+  renderAll();paintLayouts();
+}
+function aplicarLayout(i){
+  const l=(S.layouts||[])[i];if(!l)return;
+  histBefore(null);
+  S.tables.forEach(t=>{const p=l.pos[t.id];if(p){t.x=p.x;t.y=p.y}});
+  needFit=true;
+  setNotice('Organização "'+l.name+'" aplicada.');
+  renderAll();paintLayouts();
+}
+function excluirLayout(i){
+  const l=(S.layouts||[])[i];if(!l)return;
+  confirmDel('a organização "'+l.name+'"',()=>{S.layouts.splice(i,1);renderAll();paintLayouts()});
+}
+function paintLayouts(){
+  const p=$('#layp');if(!p)return;
+  const ls=S.layouts||[];
+  p.innerHTML='<div class="uh">Organizações salvas</div>'
+    +'<div class="pr2"><input type="text" id="layNome" placeholder="Nome (ex.: Financeiro por fluxo)" maxlength="60"><button class="sm primary" data-lay="salvar">Salvar atual</button></div>'
+    +(ls.length?ls.map((l,i)=>'<div class="lrow"><div class="ln">'+esc(l.name)+'</div><div class="lm">'+Object.keys(l.pos).length+' tabela(s) posicionadas</div><div class="la"><button class="sm" data-lay="aplicar" data-i="'+i+'">Aplicar</button><button class="sm danger" data-lay="excluir" data-i="'+i+'">Excluir</button></div></div>').join('')
+      :'<div class="vazio">Nenhuma organização salva ainda. Arraste as tabelas, dê um nome e clique em "Salvar atual".</div>');
+}
+$('#bLayouts').onclick=e=>{
+  e.stopPropagation();const p=$('#layp');
+  p.hidden=!p.hidden;if(!p.hidden)paintLayouts();
+};
+$('#layp').addEventListener('click',e=>{
+  const b=e.target.closest('[data-lay]');if(!b)return;
+  const a=b.dataset.lay;
+  if(a==='salvar'){
+    const nome=($('#layNome').value||'').trim()||('Organização '+((S.layouts||[]).length+1));
+    salvarLayout(nome);
+  }
+  else if(a==='aplicar')aplicarLayout(+b.dataset.i);
+  else if(a==='excluir')excluirLayout(+b.dataset.i);
+});
+document.addEventListener('pointerdown',e=>{if(!$('#layp').hidden&&!e.target.closest('#layp,#bLayouts'))$('#layp').hidden=true});
+
 /* ---------- barra do diagrama ---------- */
 $('#bLayout').onclick=()=>{histBefore(null);organizarGrade();needFit=true;renderOut()};
 $('#bFit').onclick=()=>{needFit=true;renderDiagram()};
@@ -1696,8 +1753,8 @@ const salaAtiva=()=>!!(SALA.ws&&SALA.ws.readyState===1);
 const editando=()=>{const a=document.activeElement;return !!a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.tagName==='SELECT')&&!!a.closest('#editor,#pop,#relp')};
 function randId(){const a=new Uint8Array(12);crypto.getRandomValues(a);return Array.from(a,b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('')}
 function applyMeta(meta){
-  S.options=meta.options||{};S.schemas=meta.schemas||[];S.enums=meta.enums||[];S.functions=meta.functions||[];
-  SALA.lastMeta=JSON.stringify({options:S.options,schemas:S.schemas,enums:S.enums,functions:S.functions});
+  S.options=meta.options||{};S.schemas=meta.schemas||[];S.enums=meta.enums||[];S.functions=meta.functions||[];S.layouts=meta.layouts||[];
+  SALA.lastMeta=JSON.stringify({options:S.options,schemas:S.schemas,enums:S.enums,functions:S.functions,layouts:S.layouts});
 }
 function salaConectar(room,srv){
   salaSair();
@@ -1735,7 +1792,7 @@ function salaEnviar(){
   S.tables.forEach(t=>{const s=JSON.stringify(t);now[t.id]=s;if(SALA.lastT[t.id]!==s)set[t.id]=JSON.parse(s)});
   const del=Object.keys(SALA.lastT).filter(id=>!(id in now));
   const order=S.tables.map(t=>t.id),orderS=JSON.stringify(order);
-  const meta={options:S.options||{},schemas:S.schemas||[],enums:S.enums||[],functions:S.functions||[]},metaS=JSON.stringify(meta);
+  const meta={options:S.options||{},schemas:S.schemas||[],enums:S.enums||[],functions:S.functions||[],layouts:S.layouts||[]},metaS=JSON.stringify(meta);
   const msg={type:'patch'};let any=false;
   if(Object.keys(set).length||del.length){msg.set=set;msg.del=del;any=true}
   if(orderS!==SALA.lastOrder){msg.order=order;any=true}

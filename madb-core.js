@@ -453,6 +453,8 @@
       if (parts.length && !t.partition) E(p + '.partitions', 'a tabela "' + t.name + '" tem partições mas não define "partition" (método e colunas).');
     });
 
+    /* organizações salvas (posições das tabelas com nome) */
+    model.layouts = (Array.isArray(raw.layouts) ? raw.layouts : []).filter(function (l) { return isObj(l) && typeof l.name === 'string' && isObj(l.pos); }).map(function (l) { return { name: String(l.name), pos: clone(l.pos) }; });
     /* enums */
     var usedE = {};
     (Array.isArray(raw.enums) ? raw.enums : []).forEach(function (re, i) {
@@ -508,6 +510,7 @@
     if (model.schemas && model.schemas.length) o.schemas = clone(model.schemas);
     if (model.enums && model.enums.length) o.enums = clone(model.enums);
     if (model.functions && model.functions.length) o.functions = clone(model.functions);
+    if (model.layouts && model.layouts.length) o.layouts = clone(model.layouts);
     o.tables = model.tables.map(function (t) {
       var r = { id: t.id, name: t.name, schema: t.schema, x: t.x, y: t.y };
       if (t.comment) r.comment = t.comment;
