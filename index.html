@@ -284,7 +284,7 @@ header{padding:8px 14px;gap:14px}
         <button class="sm" id="bModel" data-tip="Schemas, enums, funções e opções do modelo">Modelo</button>
         <button class="sm" id="bSchemas" data-tip="Criar, renomear e excluir schemas; mover tabelas para outro schema">Schemas</button>
         <button class="sm" id="bEnum" data-tip="Criar um tipo enum (lista de valores fixos)">+ Enum</button>
-        <button class="sm" id="bLayout" data-tip="Organizar as tabelas em colunas por schema">Organizar</button>
+        <button class="sm" id="bLayout" data-tip="Organizar em grade por schema: tabelas referenciadas aparecem primeiro, sem sobreposição">Organizar</button>
         <button class="sm" id="bFit" data-tip="Enquadrar tudo na tela">Ajustar</button>
         <span class="sep"></span>
         <button class="sm" id="bUndo" data-tip="Desfazer (Ctrl+Z)">↶</button>
@@ -1436,8 +1436,42 @@ $('#editor').addEventListener('input',e=>{
   }
 });
 
+/* organiza em grade: cada schema vira blocos de até 6 tabelas por coluna; tabelas referenciadas ficam primeiro (topo/esquerda) */
+const OG={POR_COL:6,GAP_COL:70,GAP_TAB:56,GAP_SCHEMA:160};
+function organizarGrade(){
+  let x0=24;
+  schemaGroups().forEach(grp=>{
+    const ids=new Set(grp.tables.map(t=>t.id));
+    const pais={};
+    grp.tables.forEach(t=>{
+      pais[t.id]=new Set();
+      t.cols.forEach(c=>{if(c.ref&&ids.has(c.ref.t)&&c.ref.t!==t.id)pais[t.id].add(c.ref.t)});
+      (t.constraints||[]).forEach(k=>{if(k.kind==='fk'&&k.ref&&ids.has(k.ref.t)&&k.ref.t!==t.id)pais[t.id].add(k.ref.t)});
+    });
+    const prof={};
+    const calc=(id,pilha)=>{
+      if(prof[id]!==undefined)return prof[id];
+      if(pilha.has(id))return 0;
+      pilha.add(id);let m=0;
+      pais[id].forEach(p=>{m=Math.max(m,calc(p,pilha)+1)});
+      pilha.delete(id);prof[id]=m;return m;
+    };
+    grp.tables.forEach(t=>calc(t.id,new Set()));
+    const ord=[...grp.tables].sort((a,b)=>prof[a.id]-prof[b.id]||a.name.localeCompare(b.name));
+    const n=ord.length;
+    const subs=Math.max(1,Math.ceil(n/OG.POR_COL));
+    const por=Math.ceil(n/subs);
+    const cols=[];
+    for(let i=0;i<subs;i++)cols.push(ord.slice(i*por,(i+1)*por));
+    cols.forEach((col,ci)=>{
+      let y=HEAD;
+      col.forEach(t=>{t.x=x0+ci*(W+OG.GAP_COL);t.y=y;y+=tH(t)+OG.GAP_TAB});
+    });
+    x0+=subs*(W+OG.GAP_COL)-OG.GAP_COL+OG.GAP_SCHEMA;
+  });
+}
 /* ---------- barra do diagrama ---------- */
-$('#bLayout').onclick=()=>{histBefore(null);layoutSchemas(true);needFit=true;renderOut()};
+$('#bLayout').onclick=()=>{histBefore(null);organizarGrade();needFit=true;renderOut()};
 $('#bFit').onclick=()=>{needFit=true;renderDiagram()};
 $('#bCode').onclick=()=>{
   const r=$('#right'),show=r.classList.toggle('nocode')===false;
