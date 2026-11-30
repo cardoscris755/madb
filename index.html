@@ -222,6 +222,21 @@ header{padding:8px 14px;gap:14px}
 .gsres .gl{font-family:ui-monospace,Menlo,Consolas,monospace;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gsres .gd{font-size:11.5px;color:var(--muted);white-space:nowrap}
 .fxf{flex:0 0 130px;min-width:0;padding:4px 7px;font-size:12px}
+.relt{position:fixed;right:12px;top:140px;bottom:12px;width:340px;max-width:calc(100vw - 24px);z-index:33;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:-6px 0 28px rgba(0,0,0,.35);overflow:auto;padding:12px}
+.relt[hidden]{display:none}
+.relt .rth{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.relt .rth b{font-size:15px;color:var(--accent);font-family:ui-monospace,Menlo,Consolas,monospace}
+.relt .rtsc{font-size:11.5px;color:var(--muted)}
+.relt .rth .spacer{flex:1}
+.relt .rtsum{font-size:12px;color:var(--muted);margin-bottom:10px}
+.relt .rtsec{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:12px 0 6px}
+.relt .rrow{border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin-bottom:6px;cursor:pointer;background:var(--panel2)}
+.relt .rrow:hover{border-color:var(--accent)}
+.relt .rr1{display:flex;align-items:center;gap:8px}
+.relt .rcamp{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.relt .rcard{font-size:11px;font-weight:700;color:var(--accent);border:1px solid var(--accent);border-radius:99px;padding:1px 7px;white-space:nowrap}
+.relt .rr2{font-size:11px;color:var(--muted);margin-top:3px}
+.relt .rtvazio{font-size:12px;color:var(--muted);padding:6px 2px}
 </style>
 </head>
 <body>
@@ -272,6 +287,7 @@ header{padding:8px 14px;gap:14px}
 <div class="pop" id="pop" hidden></div>
 <div class="pop" id="relp" hidden></div>
 <div class="pop userp" id="salap" hidden></div>
+<div class="relt" id="relt" hidden></div>
 <main>
   <aside>
     <div class="sec">Editor <span id="selName" style="text-transform:none;letter-spacing:0;color:var(--text);font-size:13px;margin-left:6px"></span><span class="spacer"></span><button class="sm ghost" id="bClose" title="Fechar editor">×</button></div>
@@ -550,6 +566,7 @@ function modelHTML(){
     <div class="r"><input type="text" data-f="fcomment" value="${esc(f.comment||'')}" placeholder="comentário"></div></div>`).join('')||'<div class="empty" style="padding:4px">Nenhuma função (usadas por triggers).</div>'}`;
 }
 function renderEditor(){
+  renderRelT();
   updateDatalists();
   const ed=$('#editor');
   if(sel!==null&&sel!==MODEL&&!tOf(sel)){sel=null;closePop()}
@@ -1470,6 +1487,68 @@ function organizarGrade(){
     x0+=subs*(W+OG.GAP_COL)-OG.GAP_COL+OG.GAP_SCHEMA;
   });
 }
+/* ---------- painel de relacionamentos da tabela selecionada (à direita) ---------- */
+let relHidden=false,relLastSel=undefined;
+function relacionamentosDe(t){
+  const pkCount=t.cols.filter(z=>z.pk).length;
+  const saindo=[],chegando=[];
+  t.cols.forEach(c=>{
+    if(!c.ref)return;
+    const o=tOf(c.ref.t);if(!o)return;
+    const oc=cOf(o,c.ref.c);
+    const um=c.uq||(c.pk&&pkCount===1);
+    saindo.push({col:c.name,o:o,oCol:oc?oc.name:'?',card:um?'1:1':'N:1',del:c.del||'NO ACTION'});
+  });
+  (t.constraints||[]).forEach(k=>{
+    if(k.kind!=='fk'||!k.ref)return;
+    const o=tOf(k.ref.t);if(!o)return;
+    const cols=k.cols.map(id=>{const c=cOf(t,id);return c?c.name:'?'}).join(', ');
+    const ocs=k.ref.cols.map(id=>{const c=cOf(o,id);return c?c.name:'?'}).join(', ');
+    saindo.push({col:cols,o:o,oCol:ocs,card:'N:1',del:k.del||'NO ACTION',composta:true});
+  });
+  S.tables.forEach(o=>{
+    o.cols.forEach(c=>{
+      if(!c.ref||c.ref.t!==t.id)return;
+      const tc=cOf(t,c.ref.c);
+      const um=c.uq||(c.pk&&o.cols.filter(z=>z.pk).length===1);
+      chegando.push({col:c.name,o:o,oCol:tc?tc.name:'?',card:um?'1:1':'1:N',del:c.del||'NO ACTION'});
+    });
+    (o.constraints||[]).forEach(k=>{
+      if(k.kind!=='fk'||!k.ref||k.ref.t!==t.id)return;
+      const cols=k.cols.map(id=>{const c=cOf(o,id);return c?c.name:'?'}).join(', ');
+      const tcs=k.ref.cols.map(id=>{const c=cOf(t,id);return c?c.name:'?'}).join(', ');
+      chegando.push({col:cols,o:o,oCol:tcs,card:'1:N',del:k.del||'NO ACTION',composta:true});
+    });
+  });
+  return {saindo,chegando};
+}
+function linhaRel(r,dir){
+  const outro=(r.o.schema&&r.o.schema!=='public'?r.o.schema+'.':'')+r.o.name;
+  const campo=dir==='out'?r.col+' → '+outro+'.'+r.oCol:outro+'.'+r.oCol+' ← '+r.col;
+  return '<div class="rrow" data-go="'+r.o.id+'" title="Ir para '+esc(outro)+'">'
+    +'<div class="rr1"><span class="rcamp">'+esc(campo)+'</span><span class="rcard">'+esc(r.card)+'</span></div>'
+    +'<div class="rr2">'+(r.composta?'chave composta · ':'')+'ON DELETE '+esc(r.del)+'</div></div>';
+}
+function renderRelT(){
+  const el=$('#relt');if(!el)return;
+  const t=sel!==null&&sel!==MODEL?tOf(sel):null;
+  if(sel!==relLastSel){relHidden=false;relLastSel=sel}
+  if(!t||relHidden){el.hidden=true;return}
+  el.hidden=false;
+  const {saindo,chegando}=relacionamentosDe(t);
+  el.innerHTML='<div class="rth"><b>'+esc(t.name)+'</b><span class="rtsc">'+esc(t.schema||'public')+'</span><span class="spacer"></span><button class="sm ghost" data-rt="close" aria-label="Fechar">×</button></div>'
+    +'<div class="rtsum">'+saindo.length+' referência(s) saindo · '+chegando.length+' chegando</div>'
+    +'<div class="rtsec">Esta tabela referencia (N:1)</div>'
+    +(saindo.map(r=>linhaRel(r,'out')).join('')||'<div class="rtvazio">Nenhuma chave estrangeira nesta tabela.</div>')
+    +'<div class="rtsec">Referenciada por (1:N)</div>'
+    +(chegando.map(r=>linhaRel(r,'in')).join('')||'<div class="rtvazio">Nenhuma tabela referencia esta.</div>');
+}
+$('#relt').addEventListener('click',e=>{
+  if(e.target.closest('[data-rt=close]')){relHidden=true;renderRelT();return}
+  const row=e.target.closest('[data-go]');
+  if(row)irTabela(row.dataset.go);
+});
+
 /* ---------- barra do diagrama ---------- */
 $('#bLayout').onclick=()=>{histBefore(null);organizarGrade();needFit=true;renderOut()};
 $('#bFit').onclick=()=>{needFit=true;renderDiagram()};
