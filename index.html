@@ -289,6 +289,17 @@ button:active:not(:disabled){transform:scale(.97)}
 .fkpi.on{background:var(--accent-soft)}
 .fkpi.cur{color:var(--accent)}
 .fkpi.none{color:var(--muted);cursor:default;font-family:inherit}
+.ribbon-wrap{flex-direction:column;align-items:stretch;gap:0;padding:0;background:var(--panel2)}
+.rtabs{display:flex;gap:2px;padding:4px 8px 0;border-bottom:1px solid var(--line)}
+.rt{background:none;border:1px solid transparent;border-bottom:none;border-radius:6px 6px 0 0;padding:5px 14px;color:var(--muted);cursor:pointer;font-size:13px}
+.rt.on{background:var(--panel);color:var(--text);border-color:var(--line);margin-bottom:-1px}
+.ribbon{background:var(--panel);border-bottom:1px solid var(--line);min-height:62px}
+.grp{display:none;align-items:stretch;gap:12px;padding:6px 10px 4px;flex-wrap:wrap}
+.grp.on{display:flex;animation:mdb-fade .15s ease-out}
+.gbtns{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:2px 6px 0;border-right:1px solid var(--line);padding-right:12px}
+.glbl{font-size:10.5px;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);text-align:center;padding-top:3px;width:100%}
+.grp .glbl{order:2}
+.zl{min-width:48px;text-align:center;font-size:12px;color:var(--muted);align-self:center}
 </style>
 </head>
 <body>
@@ -349,25 +360,44 @@ button:active:not(:disabled){transform:scale(.97)}
   </aside>
   <div class="right nocode" id="right">
     <div class="canvas-wrap">
-      <div class="toolbar">
-        <button class="sm primary" id="bAddT" data-tip="Criar uma tabela">+ Tabela</button>
-        <button class="sm" id="bModel" data-tip="Schemas, enums, funções e opções do modelo">Modelo</button>
-        <button class="sm" id="bSchemas" data-tip="Criar, renomear e excluir schemas; mover tabelas para outro schema">Schemas</button>
-        <button class="sm" id="bEnum" data-tip="Criar um tipo enum (lista de valores fixos)">+ Enum</button>
-        <button class="sm" id="bLayout" data-tip="Organizar em grade por schema: tabelas referenciadas aparecem primeiro, sem sobreposição">Organizar</button>
-        <button class="sm" id="bQuadro" data-tip="Criar um quadro (agrupa tabelas por schema ou assunto)">▭ Quadro</button>
-        <button class="sm" id="bTexto" data-tip="Criar um texto no diagrama">Texto</button>
-        <button class="sm" id="bLayouts" data-tip="Salvar a organização atual com nome, e aplicar ou excluir organizações salvas">Layouts</button>
-        <button class="sm" id="bFit" data-tip="Enquadrar tudo na tela">Ajustar</button>
-        <span class="sep"></span>
-        <button class="sm" id="bUndo" data-tip="Desfazer (Ctrl+Z)">↶</button>
-        <button class="sm" id="bRedo" data-tip="Refazer (Ctrl+Y)">↷</button>
-        <span class="sep"></span>
-        <button class="sm" id="bZm" data-tip="Diminuir zoom (ou roda do mouse)">−</button>
-        <span id="zl" class="zl">100%</span>
-        <button class="sm" id="bZp" data-tip="Aumentar zoom (ou roda do mouse)">+</button>
-        <span class="spacer"></span>
-        <button class="sm" id="bCode" data-tip="Mostrar ou ocultar o código gerado (SQL, Mermaid, JSON)">Código</button>
+      <div class="toolbar ribbon-wrap">
+        <div class="rtabs" role="tablist">
+          <button class="rt on" data-rt="tab" role="tab">Tabela</button>
+          <button class="rt" data-rt="dia" role="tab">Diagrama</button>
+          <button class="rt" data-rt="ver" role="tab">Exibir</button>
+        </div>
+        <div class="ribbon">
+          <div class="grp on" data-g="tab">
+            <div class="gbtns">
+              <button class="sm primary" id="bAddT" data-tip="Criar uma tabela">+ Tabela</button>
+              <button class="sm" id="bEnum" data-tip="Criar um tipo enum (lista de valores fixos)">+ Enum</button>
+              <button class="sm" id="bSchemas" data-tip="Criar, renomear e excluir schemas; mover tabelas para outro schema">Schemas</button>
+              <button class="sm" id="bModel" data-tip="Schemas, enums, funções e opções do modelo">Modelo</button>
+            </div>
+            <div class="glbl">Estrutura</div>
+          </div>
+          <div class="grp" data-g="dia">
+            <div class="gbtns">
+              <button class="sm" id="bLayout" data-tip="Organizar em grade por schema: tabelas referenciadas aparecem primeiro">Organizar</button>
+              <button class="sm" id="bQuadro" data-tip="Criar um quadro (agrupa tabelas por schema ou assunto)">▭ Quadro</button>
+              <button class="sm" id="bTexto" data-tip="Criar um texto no diagrama">Texto</button>
+              <button class="sm" id="bLayouts" data-tip="Salvar a organização atual com nome, e aplicar ou excluir organizações salvas">Layouts</button>
+            </div>
+            <div class="glbl">Layout</div>
+          </div>
+          <div class="grp" data-g="ver">
+            <div class="gbtns">
+              <button class="sm" id="bUndo" data-tip="Desfazer (Ctrl+Z)">↶ Desfazer</button>
+              <button class="sm" id="bRedo" data-tip="Refazer (Ctrl+Y)">↷ Refazer</button>
+              <button class="sm" id="bZm" data-tip="Diminuir zoom (ou roda do mouse)">−</button>
+              <span id="zl" class="zl">100%</span>
+              <button class="sm" id="bZp" data-tip="Aumentar zoom (ou roda do mouse)">+</button>
+              <button class="sm" id="bFit" data-tip="Enquadrar tudo na tela">Ajustar</button>
+              <button class="sm" id="bCode" data-tip="Mostrar ou ocultar o código gerado (SQL, Mermaid, JSON)">Código</button>
+            </div>
+            <div class="glbl">Exibir</div>
+          </div>
+        </div>
       </div>
       <div class="canvas" id="canvas"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
     </div>
@@ -907,6 +937,7 @@ function renderDiagram(){
       arestas+=edge(s,c,t,rc,true,'con|'+s.id+'|'+k.id);
     });
   });
+  o+=arestas;
   S.tables.forEach(t=>{
     const h=tH(t),nChk=(t.constraints||[]).filter(k=>k.kind==='check').length,nFk=(t.constraints||[]).filter(k=>k.kind==='fk').length,nTrg=(t.triggers||[]).length;
     const sub=[t.partition?'particionada':'',nChk?nChk+' check':'',nFk?nFk+' FK comp.':'',nTrg?nTrg+' trigger':''].filter(Boolean).join(' · ');
@@ -927,7 +958,6 @@ function renderDiagram(){
     });
     o+='</g>';
   });
-  o+=arestas;
   /* botões flutuantes da tabela selecionada (fora do grupo, para não arrastar a tabela) */
   const st=tOf(sel);
   if(st){
@@ -1982,6 +2012,12 @@ function moverColuna(src,c,dst){
   setNotice('Coluna "'+c.name+'" movida para "'+dst.name+'"'+(nome!==c.name?' como "'+nome+'"':'')+(eraPk?' (sem chave primária)':'')+(av.length?' · '+av.join('; '):''));
   renderOut(true);
 }
+
+/* abas da barra de ferramentas (Tabela, Diagrama, Exibir) */
+document.querySelectorAll('.rt').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.rt').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('.grp').forEach(g=>g.classList.toggle('on',g.dataset.g===b.dataset.rt));
+});
 
 /* ---------- barra do diagrama ---------- */
 $('#bLayout').onclick=()=>{histBefore(null);organizarGrade();needFit=true;renderOut()};
