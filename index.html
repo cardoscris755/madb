@@ -258,6 +258,31 @@ header{padding:8px 14px;gap:14px}
 .shp .shpt{font:700 13px system-ui,sans-serif;paint-order:stroke;stroke:var(--bg);stroke-width:3px}
 .shp .shtx{font:500 14px system-ui,sans-serif;fill:var(--text)}
 .shp .shrz{fill:var(--accent);cursor:nwse-resize;opacity:.85}
+/* animações: pop-ups, painéis e avisos (respeitam "reduzir movimento") */
+@keyframes mdb-fade{from{opacity:0}to{opacity:1}}
+@keyframes mdb-pop{from{opacity:0;transform:translateY(-6px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes mdb-slide-r{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes mdb-slide-up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes mdb-drop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.modal-bg:not([hidden]){animation:mdb-fade .16s ease-out}
+.modal-bg:not([hidden]) .modal,.mg{animation:mdb-pop .2s cubic-bezier(.2,.8,.2,1)}
+.pop:not([hidden]){animation:mdb-pop .16s cubic-bezier(.2,.8,.2,1)}
+.relt:not([hidden]){animation:mdb-slide-r .22s cubic-bezier(.2,.8,.2,1)}
+.gsres:not([hidden]){animation:mdb-drop .14s ease-out}
+.warns:not(.closed){animation:mdb-slide-up .2s ease-out}
+.dropov:not([hidden]){animation:mdb-fade .15s ease-out}
+.userp:not([hidden]){animation:mdb-drop .16s ease-out}
+.imp:not([hidden]){animation:mdb-slide-up .2s ease-out}
+.etip:not([hidden]){animation:mdb-fade .12s ease-out}
+.rrow,.lrow{transition:background .15s,border-color .15s,transform .15s}
+.rrow:hover,.lrow:hover{transform:translateX(2px)}
+button{transition:background .15s,border-color .15s,color .15s,transform .08s,opacity .15s}
+button:active:not(:disabled){transform:scale(.97)}
+.toolbar button,.statusbar button{transition:background .15s,border-color .15s,transform .08s}
+.tb{transition:filter .15s}
+.tb:hover .body{stroke:var(--accent)}
+.fab{transition:transform .12s}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
