@@ -283,6 +283,12 @@ button:active:not(:disabled){transform:scale(.97)}
 .tb:hover .body{stroke:var(--accent)}
 .fab{transition:transform .12s}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.fkbusca{flex:1 1 170px!important;max-width:none!important}
+.fkp{position:fixed;z-index:160;background:var(--panel);border:1px solid var(--accent);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.45);max-height:280px;overflow:auto;padding:4px;animation:mdb-drop .12s ease-out}
+.fkpi{padding:6px 9px;border-radius:6px;cursor:pointer;font:12.5px ui-monospace,Menlo,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fkpi.on{background:var(--accent-soft)}
+.fkpi.cur{color:var(--accent)}
+.fkpi.none{color:var(--muted);cursor:default;font-family:inherit}
 </style>
 </head>
 <body>
@@ -296,7 +302,7 @@ button:active:not(:disabled){transform:scale(.97)}
     <button id="bWsDel" class="sm ghost danger" data-tip="Excluir a arquitetura atual">Excluir</button>
   </div>
   <div class="spacer"></div>
-  <div class="gsearch"><input type="text" id="gsQ" placeholder="Buscar tabela, coluna, schema, enum…  (Ctrl+K)" autocomplete="off"><div id="gsRes" class="gsres" hidden></div></div>
+  <div class="gsearch"><input type="text" id="gsQ" placeholder="Buscar tabela, coluna, schema, enum…  (Ctrl+F)" autocomplete="off"><div id="gsRes" class="gsres" hidden></div></div>
   <button id="bShare" class="sm" data-tip="Compartilhar esta arquitetura com um colega (edição em tempo real)">Compartilhar</button>
   <button id="bClear" class="sm ghost danger" data-tip="Apagar todas as tabelas desta arquitetura (pede confirmação)">Esvaziar</button>
   <button id="bUser" class="avatar" data-tip="Seu perfil e preferências" aria-label="Perfil">?</button>
@@ -326,6 +332,7 @@ button:active:not(:disabled){transform:scale(.97)}
   <button class="sm ghost" id="bReload" data-tip="Ler de novo o arquivo vinculado" hidden>Recarregar</button>
   <button class="sm ghost" id="bSave" data-tip="Gravar esta arquitetura no arquivo vinculado" hidden>Gravar</button>
   <label id="autoW" hidden data-tip="Acompanhar o arquivo vinculado automaticamente"><input type="checkbox" id="optAuto"> Auto</label>
+  <input type="file" id="cmpIn" accept=".json,.sql,application/json,text/plain" hidden>
   <input type="file" id="fileIn" accept=".json,.sql,application/json,text/plain" hidden>
 </div>
 <div class="modal-bg mgr-bg" id="mgr" hidden><div class="mg" role="dialog" aria-label="Schemas e tabelas"></div></div>
@@ -370,6 +377,7 @@ button:active:not(:disabled){transform:scale(.97)}
         <button class="tab on" data-t="sql">SQL (DDL)</button>
         <button class="tab" data-t="mmd">Mermaid</button>
         <button class="tab" data-t="json">JSON</button>
+        <button class="tab" data-t="mig">Migração</button>
         <div class="spacer"></div>
         <div class="acts">
           <span id="optIdxW" style="display:flex;gap:8px;align-items:center">
@@ -378,6 +386,7 @@ button:active:not(:disabled){transform:scale(.97)}
           </span>
           <button class="sm" id="bDown" style="display:none">Baixar .json</button>
           <button class="sm" id="bApply" style="display:none">Aplicar JSON colado</button>
+          <button class="sm" id="bDicio" title="Dicionário de dados em HTML (pode imprimir como PDF)">Dicionário</button><button class="sm" id="bSvg" title="Baixar o diagrama em SVG">SVG</button><button class="sm" id="bPng" title="Baixar o diagrama em PNG">PNG</button><button class="sm" id="bComparar" title="Comparar com uma versão anterior e gerar a migração">Comparar versão…</button>
           <button class="sm primary" id="bCopy">Copiar</button>
         </div>
       </div>
@@ -550,7 +559,7 @@ function conHTML(t,k){
   else{
     const rt=tOf(k.ref.t);
     b=`<div class="r"><input type="text" data-f="ccols" value="${d('ccols',colNames(t,k.cols))}" placeholder="colunas desta tabela"></div>
-    <div class="r"><input type="text" data-fx="tabfilter" placeholder="filtrar tabela…" class="fxf"><select data-f="creft">${tabOptions(k.ref.t)}</select>
+    <div class="r"><input type="search" data-fx="fkp" placeholder="Buscar tabela…" class="fxf fkbusca" autocomplete="off"><select data-f="creft">${tabOptions(k.ref.t)}</select>
       <input type="text" data-f="crefcols" value="${d('crefcols',rt?colNames(rt,k.ref.cols):'')}" placeholder="colunas referenciadas">
       <select data-f="cdel" title="ON DELETE">${optList(DEL,k.del)}</select></div>${bad}`;
   }
@@ -593,7 +602,7 @@ function colHTML(t,c){
       <label><input type="checkbox" data-f="uq" ${c.uq?'checked':''}>UNIQUE</label>
       <input class="df" type="text" data-f="def" value="${esc(c.def)}" placeholder="DEFAULT">
     </div>
-    <div class="l3"><input type="text" data-fx="reffilter" placeholder="filtrar…" class="fxf"><select data-f="ref">${refOptions(t,c)}</select>
+    <div class="l3"><input type="search" data-fx="fkp" placeholder="Buscar chave estrangeira…" class="fxf fkbusca" autocomplete="off"><select data-f="ref">${refOptions(t,c)}</select>
       ${c.ref?`<select data-f="del" title="ON DELETE">${optList(DEL,c.del)}</select>`:''}</div>
     <details class="more" ${(c.identity||c.generated||c.comment)?'open':''}><summary>identity · gerada · comentário</summary>
       <div class="r"><select data-f="identity"><option value="">sem identity</option>${optList(['ALWAYS','BY DEFAULT'],c.identity)}</select>
@@ -857,6 +866,7 @@ function renderDiagram(){
   if(wasFit){fitZoom();needFit=false}
   const svg=$('#svg');
   let o='';
+  let arestas='';
   (S.shapes||[]).forEach(sh=>{
     const on=sh.id===selSh?' on':'';
     if(sh.kind==='rect'){
@@ -889,12 +899,12 @@ function renderDiagram(){
     s.cols.forEach(c=>{
       if(!c.ref)return;
       const t=tOf(c.ref.t),rc=cOf(t,c.ref.c);if(!t||!rc)return;
-      o+=edge(s,c,t,rc,!(c.uq||c.pk&&s.cols.filter(z=>z.pk).length===1),'col|'+s.id+'|'+c.id);
+      arestas+=edge(s,c,t,rc,!(c.uq||c.pk&&s.cols.filter(z=>z.pk).length===1),'col|'+s.id+'|'+c.id);
     });
     (s.constraints||[]).forEach(k=>{
       if(k.kind!=='fk')return;
       const t=tOf(k.ref.t),c=cOf(s,k.cols[0]),rc=cOf(t,k.ref.cols[0]);if(!t||!c||!rc)return;
-      o+=edge(s,c,t,rc,true,'con|'+s.id+'|'+k.id);
+      arestas+=edge(s,c,t,rc,true,'con|'+s.id+'|'+k.id);
     });
   });
   S.tables.forEach(t=>{
@@ -917,6 +927,7 @@ function renderDiagram(){
     });
     o+='</g>';
   });
+  o+=arestas;
   /* botões flutuantes da tabela selecionada (fora do grupo, para não arrastar a tabela) */
   const st=tOf(sel);
   if(st){
@@ -1338,6 +1349,8 @@ window.addEventListener('pointermove',e=>{
   colDrag.moved=true;
   const t=tOf(colDrag.tid);if(!t)return;
   const r=$('#canvas').getBoundingClientRect();
+  const wx=(e.clientX-r.left-panX)/zoom;
+  if(wx<t.x-40||wx>t.x+W+40)return;
   const wy=(e.clientY-r.top-panY)/zoom;
   let idx=Math.floor((wy-t.y-HH)/RH);
   idx=Math.max(0,Math.min(t.cols.length-1,idx));
@@ -1347,10 +1360,14 @@ window.addEventListener('pointermove',e=>{
   const moved=t.cols.splice(from,1)[0];t.cols.splice(idx,0,moved);
   renderDiagram();
 });
-window.addEventListener('pointerup',()=>{
+window.addEventListener('pointerup',e=>{
   if(!colDrag)return;
-  const moved=colDrag.moved;colDrag=null;
-  if(moved){renderAll();setNotice('Ordem das colunas alterada')}
+  const cd=colDrag;colDrag=null;
+  if(!cd.moved)return;
+  const src=tOf(cd.tid),c=src&&cOf(src,cd.cid);
+  const dst=c?tabelaNoPonto(e.clientX,e.clientY):null;
+  if(dst&&dst!==src){moverColuna(src,c,dst);return}
+  renderAll();setNotice('Ordem das colunas alterada');renderOut(true);
 });
 
 /* ---------- gerenciador de schemas e tabelas ---------- */
@@ -1504,7 +1521,7 @@ $('#gsQ').addEventListener('keydown',e=>{
   else if(e.key==='Escape'){$('#gsRes').hidden=true;$('#gsQ').value='';$('#gsQ').blur()}
 });
 $('#gsRes').addEventListener('mousedown',e=>{const el=e.target.closest('[data-i]');if(el){e.preventDefault();gsGo(+el.dataset.i)}});
-document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#gsQ').focus();$('#gsQ').select()}});
+document.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&(k==='f'||k==='k')){e.preventDefault();$('#gsQ').focus();$('#gsQ').select()}});
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.gsearch'))$('#gsRes').hidden=true});
 
 /* ---------- filtro nas listas de chave estrangeira ---------- */
@@ -1514,7 +1531,7 @@ function tabOptions(selId,filtro){
     .map(x=>'<option value="'+x.id+'"'+(x.id===selId?' selected':'')+'>→ '+esc((x.schema||'public')+'.'+x.name)+'</option>').join('');
 }
 $('#editor').addEventListener('input',e=>{
-  const x=e.target.dataset.fx;if(!x)return;
+  const x=e.target.dataset.fx;if(!x||x==='fkp')return;
   const t=tOf(sel);if(!t)return;
   if(x==='reffilter'){
     const col=e.target.closest('.col');const c=col&&cOf(t,col.dataset.cid);if(!c)return;
@@ -1527,7 +1544,7 @@ $('#editor').addEventListener('input',e=>{
 });
 
 /* organiza em grade: cada schema vira blocos de até 6 tabelas por coluna; tabelas referenciadas ficam primeiro (topo/esquerda) */
-const OG={POR_COL:6,GAP_COL:70,GAP_TAB:56,GAP_SCHEMA:160};
+const OG={POR_COL:5,GAP_COL:130,GAP_TAB:72,GAP_SCHEMA:200};
 function organizarGrade(){
   let x0=24;
   schemaGroups().forEach(grp=>{
@@ -1547,7 +1564,13 @@ function organizarGrade(){
       pilha.delete(id);prof[id]=m;return m;
     };
     grp.tables.forEach(t=>calc(t.id,new Set()));
-    const ord=[...grp.tables].sort((a,b)=>prof[a.id]-prof[b.id]||a.name.localeCompare(b.name));
+    const vizinhos={};grp.tables.forEach(t=>{vizinhos[t.id]=new Set()});
+    grp.tables.forEach(t=>pais[t.id].forEach(p=>{vizinhos[t.id].add(p);vizinhos[p].add(t.id)}));
+    const visto={},comps=[];
+    grp.tables.forEach(t=>{if(visto[t.id])return;const comp=[],fila=[t.id];visto[t.id]=1;while(fila.length){const id=fila.shift();comp.push(id);vizinhos[id].forEach(v=>{if(!visto[v]){visto[v]=1;fila.push(v)}})}comps.push(comp)});
+    comps.sort((a,b)=>b.length-a.length);
+    const porId={};grp.tables.forEach(t=>{porId[t.id]=t});
+    const ord=[];comps.forEach(comp=>{comp.map(id=>porId[id]).sort((a,b)=>prof[a.id]-prof[b.id]||a.name.localeCompare(b.name)).forEach(t=>ord.push(t))});
     const n=ord.length;
     const subs=Math.max(1,Math.ceil(n/OG.POR_COL));
     const por=Math.ceil(n/subs);
@@ -1801,6 +1824,165 @@ $('#svg').addEventListener('dblclick',e=>{
   const g=e.target.closest('.shp');if(!g)return;
   editarTextoForma(g.dataset.sid);
 });
+/* ---------- exportar: SVG, PNG, dicionário; comparar versões ---------- */
+function nomeArquivo(){return (cur()?cur().name:'modelo').replace(/[^\w.-]+/g,'_')}
+function baixar(nome,blob){
+  const u=URL.createObjectURL(blob);const a=document.createElement('a');
+  a.href=u;a.download=nome;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u),2000);
+}
+function exportSVG(){
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  S.tables.forEach(t=>{x0=Math.min(x0,t.x);y0=Math.min(y0,t.y);x1=Math.max(x1,t.x+W);y1=Math.max(y1,t.y+tH(t))});
+  (S.shapes||[]).forEach(sh=>{x0=Math.min(x0,sh.x);y0=Math.min(y0,sh.y);x1=Math.max(x1,sh.x+sh.w);y1=Math.max(y1,sh.y+sh.h)});
+  if(!isFinite(x0)){x0=0;y0=0;x1=320;y1=240}
+  const P=40,w=Math.ceil(x1-x0+2*P),h=Math.ceil(y1-y0+2*P);
+  const cs=getComputedStyle(document.documentElement),v=n=>cs.getPropertyValue(n).trim()||'#888';
+  const NS='http://www.w3.org/2000/svg';
+  const svg=document.createElementNS(NS,'svg');
+  svg.setAttribute('xmlns',NS);svg.setAttribute('width',w);svg.setAttribute('height',h);svg.setAttribute('viewBox','0 0 '+w+' '+h);
+  const bg=document.createElementNS(NS,'rect');bg.setAttribute('width',w);bg.setAttribute('height',h);bg.setAttribute('fill',v('--bg'));svg.appendChild(bg);
+  const st=document.createElementNS(NS,'style');
+  st.textContent='text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}'
+    +'.body{fill:'+v('--panel')+';stroke:'+v('--line')+';stroke-width:1.2}'
+    +'.hd{fill:'+v('--accent')+'}.ht{fill:'+v('--accent-ink')+';font:600 13px system-ui,sans-serif}.hs{fill:'+v('--accent-ink')+';opacity:.7;font:10px system-ui,sans-serif}'
+    +'.cn{fill:'+v('--text')+';font:12.5px system-ui,sans-serif}.ct{fill:'+v('--muted')+';font:11px ui-monospace,Menlo,Consolas,monospace}'
+    +'.tag-pk{fill:'+v('--pk')+';font:700 9.5px system-ui,sans-serif}.tag-fk{fill:'+v('--fk')+';font:700 9.5px system-ui,sans-serif}'
+    +'.rl{stroke:'+v('--line')+';stroke-width:.6}.edge{fill:none;stroke:'+v('--fk')+';stroke-width:1.6;opacity:.85}'
+    +'.card{fill:'+v('--fk')+';font:700 11px system-ui,sans-serif}.schl{fill:'+v('--muted')+';font:700 11px system-ui,sans-serif;letter-spacing:.6px}'
+    +'.shpr{fill-opacity:.12;stroke-width:1.6;stroke-dasharray:7 5}.shpt{font:700 13px system-ui,sans-serif}.shtx{font:500 14px system-ui,sans-serif;fill:'+v('--text')+'}'
+    +'.enumt{fill:'+v('--accent')+';font-weight:600}';
+  svg.appendChild(st);
+  const grupo=document.createElementNS(NS,'g');
+  grupo.setAttribute('transform','translate('+(P-x0)+','+(P-y0)+')');
+  [...document.querySelector('#world').children].forEach(n=>{
+    if(n.id==='rcur'||n.classList.contains('fab')||n.classList.contains('rowhit')||n.classList.contains('relhit'))return;
+    const c=n.cloneNode(true);c.querySelectorAll('.shrz,.fab').forEach(x=>x.remove());
+    grupo.appendChild(c);
+  });
+  svg.appendChild(grupo);
+  return '<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(svg);
+}
+function baixarSVG(){baixar(nomeArquivo()+'.svg',new Blob([exportSVG()],{type:'image/svg+xml;charset=utf-8'}))}
+async function baixarPNG(){
+  const url=URL.createObjectURL(new Blob([exportSVG()],{type:'image/svg+xml;charset=utf-8'}));
+  const img=new Image();
+  await new Promise((ok,err)=>{img.onload=ok;img.onerror=err;img.src=url});
+  const k=2,c=document.createElement('canvas');
+  c.width=img.width*k;c.height=img.height*k;
+  const ctx=c.getContext('2d');ctx.scale(k,k);ctx.drawImage(img,0,0);
+  URL.revokeObjectURL(url);
+  c.toBlob(b=>{if(b)baixar(nomeArquivo()+'.png',b);else setNotice('Não consegui gerar o PNG neste navegador.')},'image/png');
+}
+function baixarDicionario(){baixar(nomeArquivo()+'-dicionario.html',new Blob([MADB.dicionarioHTML(S)],{type:'text/html;charset=utf-8'}))}
+let BASE=null;
+const genMig=()=>BASE?MADB.migrationSQL(BASE,S):'-- Escolha a versão anterior com o botão "Comparar versão…" (aceita .json ou .sql).';
+$('#bDicio').onclick=baixarDicionario;
+$('#bSvg').onclick=baixarSVG;
+$('#bPng').onclick=baixarPNG;
+$('#bComparar').onclick=()=>$('#cmpIn').click();
+$('#cmpIn').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  let txt;try{txt=await f.text()}catch(err){setNotice('Não consegui ler "'+f.name+'".');renderOut(true);return}
+  let r;
+  if(MADB.looksLikeDDL(txt)){const d=MADB.fromDDL(txt);r=MADB.load(JSON.stringify(d.json))}else r=MADB.load(txt);
+  if(r.errors.length||!r.model){showImport(r,f.name);return}
+  BASE=r.model;
+  const d=MADB.diffModels(BASE,S);
+  setNotice('Comparação com "'+f.name+'": '+MADB.resumoDiff(d)+'. Veja a aba Migração.');
+  setTab('mig');
+};
+
+/* ---------- busca de chave estrangeira: barrinha com lista ---------- */
+let FKP=null;
+function fkpFechar(){if(FKP){FKP.box.remove();FKP=null}}
+function fkpPos(){
+  if(!FKP)return;
+  const r=FKP.input.getBoundingClientRect();
+  FKP.box.style.left=Math.max(8,Math.min(r.left,innerWidth-320))+'px';
+  FKP.box.style.top=(r.bottom+4)+'px';
+  FKP.box.style.width=Math.max(r.width,300)+'px';
+}
+function fkpMarca(){
+  if(!FKP)return;
+  [...FKP.box.children].forEach((el,i)=>el.classList.toggle('on',i===FKP.i));
+  const el=FKP.box.children[FKP.i];if(el&&el.scrollIntoView)el.scrollIntoView({block:'nearest'});
+}
+function fkpLista(){
+  if(!FKP)return;
+  const q=FKP.input.value.trim().toLowerCase();
+  FKP.itens=[...FKP.sel.options].filter(o=>!q||o.textContent.toLowerCase().includes(q)).slice(0,120);
+  FKP.i=0;
+  FKP.box.innerHTML=FKP.itens.length
+    ?FKP.itens.map((o,i)=>'<div class="fkpi'+(i===0?' on':'')+(o.selected?' cur':'')+'" data-i="'+i+'">'+esc(o.textContent)+'</div>').join('')
+    :'<div class="fkpi none">Nada encontrado</div>';
+  fkpPos();
+}
+function fkpEscolher(i){
+  const o=FKP&&FKP.itens[i];if(!o)return;
+  const sel=FKP.sel;fkpFechar();
+  sel.value=o.value;
+  sel.dispatchEvent(new Event('change',{bubbles:true}));
+}
+function fkpAbrir(input){
+  const linha=input.closest('.l3,.r');
+  const sel=linha&&linha.querySelector('select[data-f=ref],select[data-f=creft]');
+  if(!sel)return;
+  fkpFechar();
+  const box=document.createElement('div');box.className='fkp';document.body.appendChild(box);
+  FKP={input:input,sel:sel,box:box,itens:[],i:0};
+  const atual=sel.options[sel.selectedIndex];
+  input.placeholder=atual?'atual: '+atual.textContent:'sem chave';
+  fkpLista();
+}
+$('#editor').addEventListener('focusin',e=>{
+  const i=e.target.closest&&e.target.closest('[data-fx=fkp]');
+  if(i&&(!FKP||FKP.input!==i))fkpAbrir(i);
+});
+$('#editor').addEventListener('input',e=>{
+  if(e.target.dataset&&e.target.dataset.fx==='fkp'&&FKP&&FKP.input===e.target)fkpLista();
+});
+$('#editor').addEventListener('keydown',e=>{
+  if(!FKP||e.target!==FKP.input)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault();const n=FKP.itens.length;if(!n)return;
+    FKP.i=(FKP.i+(e.key==='ArrowDown'?1:-1)+n)%n;fkpMarca();
+  }
+  else if(e.key==='Enter'){e.preventDefault();fkpEscolher(FKP.i)}
+  else if(e.key==='Escape'){e.preventDefault();fkpFechar()}
+});
+document.addEventListener('mousedown',e=>{
+  if(!FKP)return;
+  const it=e.target.closest&&e.target.closest('.fkpi');
+  if(it&&FKP.box.contains(it)){e.preventDefault();fkpEscolher(+it.dataset.i);return}
+  if(!e.target.closest('.fkp')&&e.target!==FKP.input)fkpFechar();
+});
+window.addEventListener('resize',fkpPos);
+
+/* ---------- mover coluna para outra tabela ---------- */
+function tabelaNoPonto(cx,cy){
+  const r=$('#canvas').getBoundingClientRect();
+  const wx=(cx-r.left-panX)/zoom,wy=(cy-r.top-panY)/zoom;
+  return S.tables.find(t=>t.x!=null&&wx>=t.x&&wx<=t.x+W&&wy>=t.y&&wy<=t.y+tH(t))||null;
+}
+function moverColuna(src,c,dst){
+  histBefore(null);
+  let nome=c.name,k=2;
+  const nomes=new Set(dst.cols.map(x=>x.name));
+  while(nomes.has(nome))nome=c.name+'_copia'+(k++);
+  const nid=MADB.newId(S,'col',dst);
+  const nc=cloneJ(c);nc.id=nid;nc.name=nome;
+  const eraPk=!!c.pk;nc.pk=false;
+  S.tables.forEach(t=>t.cols.forEach(x=>{if(x.ref&&x.ref.t===src.id&&x.ref.c===c.id)x.ref={t:dst.id,c:nid}}));
+  src.cols=src.cols.filter(x=>x!==c);
+  dst.cols.push(nc);
+  const av=MADB.prune(S);
+  sel=dst.id;colSel.clear();
+  renderAll();
+  setNotice('Coluna "'+c.name+'" movida para "'+dst.name+'"'+(nome!==c.name?' como "'+nome+'"':'')+(eraPk?' (sem chave primária)':'')+(av.length?' · '+av.join('; '):''));
+  renderOut(true);
+}
+
 /* ---------- barra do diagrama ---------- */
 $('#bLayout').onclick=()=>{histBefore(null);organizarGrade();needFit=true;renderOut()};
 $('#bFit').onclick=()=>{needFit=true;renderDiagram()};
@@ -2086,7 +2268,7 @@ function genSQL(){
 }
 const genMMD=()=>MADB.toMermaid(S);
 const genJSON=()=>MADB.exportJSON(S);
-const gen=()=>tab==='sql'?genSQL():tab==='mmd'?genMMD():genJSON();
+const gen=()=>tab==='sql'?genSQL():tab==='mmd'?genMMD():tab==='mig'?genMig():genJSON();
 
 function renderOut(skipDiagram){
   if(!skipDiagram)renderDiagram();

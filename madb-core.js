@@ -1159,6 +1159,153 @@
     return { json: model, warnings: warnings, notes: notes };
   }
   function looksLikeDDL(text) { return !/^\s*[\[{]/.test(String(text)) && /\bCREATE\s+(TABLE|TYPE|SCHEMA|INDEX|UNIQUE\s+INDEX|TRIGGER)\b|\bALTER\s+TABLE\b/i.test(String(text)); }
+  /* ---------------- comparação de versões, migração e dicionário ---------------- */
+  function chaveTab(t) { return (t.schema || 'public') + '.' + t.name; }
+  function refTxt(m, c) {
+    if (!c.ref) return null;
+    var o = m.tables.find(function (x) { return x.id === c.ref.t; });
+    var r = o && o.cols.find(function (x) { return x.id === c.ref.c; });
+    return o && r ? chaveTab(o) + '.' + r.name + '|' + (c.del || 'NO ACTION') : '?';
+  }
+  function diffModels(a, b) {
+    var A = {}, B = {};
+    a.tables.forEach(function (t) { A[chaveTab(t)] = t; });
+    b.tables.forEach(function (t) { B[chaveTab(t)] = t; });
+    var out = { tabelasNovas: [], tabelasRemovidas: [], alteradas: [] };
+    Object.keys(B).forEach(function (k) { if (!A[k]) out.tabelasNovas.push(B[k]); });
+    Object.keys(A).forEach(function (k) { if (!B[k]) out.tabelasRemovidas.push(A[k]); });
+    Object.keys(B).forEach(function (k) {
+      if (!A[k]) return;
+      var ta = A[k], tb = B[k], d = { tabela: tb, tabelaAnt: ta, colNovas: [], colRemovidas: [], colAlteradas: [] };
+      var ca = {}, cb = {};
+      ta.cols.forEach(function (c) { ca[c.name] = c; });
+      tb.cols.forEach(function (c) { cb[c.name] = c; });
+      tb.cols.forEach(function (c) {
+        if (!ca[c.name]) { d.colNovas.push(c); return; }
+        var o = ca[c.name], mud = [];
+        if (o.type !== c.type) mud.push('tipo');
+        if (!!o.nn !== !!(c.nn || c.pk)) mud.push('nn');
+        if ((o.def || '') !== (c.def || '')) mud.push('default');
+        if (!!o.uq !== !!c.uq) mud.push('uq');
+        if (refTxt(a, o) !== refTxt(b, c)) mud.push('fk');
+        if (mud.length) d.colAlteradas.push({ ant: o, novo: c, mud: mud });
+      });
+      ta.cols.forEach(function (c) { if (!cb[c.name]) d.colRemovidas.push(c); });
+      if (d.colNovas.length || d.colRemovidas.length || d.colAlteradas.length) out.alteradas.push(d);
+    });
+    return out;
+  }
+  function resumoDiff(d) {
+    return d.tabelasNovas.length + ' tabela(s) nova(s), ' + d.tabelasRemovidas.length + ' removida(s), ' + d.alteradas.length + ' alterada(s)';
+  }
+  function fkStmt(tb, c, m) {
+    var o = m.tables.find(function (x) { return x.id === c.ref.t; });
+    var rc = o && o.cols.find(function (x) { return x.id === c.ref.c; });
+    if (!o || !rc) return '-- FK de ' + c.name + ' sem destino válido';
+    return 'ALTER TABLE ' + qn(tb.schema || 'public', tb.name) + ' ADD CONSTRAINT ' + q(tb.name + '_' + c.name + '_fkey') +
+      ' FOREIGN KEY (' + q(c.name) + ') REFERENCES ' + qn(o.schema || 'public', o.name) + ' (' + q(rc.name) + ')' +
+      (c.del && c.del !== 'NO ACTION' ? ' ON DELETE ' + c.del : '') + ';';
+  }
+  /* SQL que leva o banco da versão "a" para o modelo "b" */
+  function migrationSQL(a, b) {
+    var d = diffModels(a, b), L = [];
+    L.push('-- Migração gerada pelo MADB: de uma versão anterior para o modelo atual');
+    L.push('-- Revise antes de executar. Linhas marcadas com CUIDADO apagam dados e vêm comentadas.');
+    var schA = {};
+    a.tables.forEach(function (t) { schA[t.schema || 'public'] = 1; });
+    (a.schemas || []).forEach(function (s) { schA[s.name] = 1; });
+    var novos = {};
+    (b.schemas || []).forEach(function (s) { novos[s.name] = 1; });
+    b.tables.forEach(function (t) { novos[t.schema || 'public'] = 1; });
+    b.enums.forEach(function (e) { novos[e.schema || 'public'] = 1; });
+    Object.keys(novos).forEach(function (s) { if (!schA[s] && s !== 'public') L.push('CREATE SCHEMA IF NOT EXISTS ' + q(s) + ';'); });
+    var enA = {};
+    a.enums.forEach(function (e) { enA[(e.schema || 'public') + '.' + e.name] = e; });
+    b.enums.forEach(function (e) {
+      var k = (e.schema || 'public') + '.' + e.name, o = enA[k];
+      if (!o) { L.push('CREATE TYPE ' + qn(e.schema || 'public', e.name) + ' AS ENUM (' + e.values.map(function (v) { return lit(v); }).join(', ') + ');'); return; }
+      e.values.forEach(function (v) { if (o.values.indexOf(v) < 0) L.push('ALTER TYPE ' + qn(e.schema || 'public', e.name) + ' ADD VALUE IF NOT EXISTS ' + lit(v) + ';'); });
+      o.values.forEach(function (v) { if (e.values.indexOf(v) < 0) L.push('-- CUIDADO: o valor ' + lit(v) + ' saiu do enum ' + k + '; o PostgreSQL não remove valor de enum sem recriar o tipo.'); });
+    });
+    a.enums.forEach(function (e) {
+      var k = (e.schema || 'public') + '.' + e.name;
+      if (!b.enums.some(function (x) { return (x.schema || 'public') + '.' + x.name === k; })) L.push('-- CUIDADO: enum ' + k + ' saiu do modelo.\n-- DROP TYPE ' + qn(e.schema || 'public', e.name) + ';');
+    });
+    if (d.tabelasNovas.length) {
+      var ids = {};
+      d.tabelasNovas.forEach(function (t) { ids[t.id] = 1; });
+      var sub = JSON.parse(JSON.stringify(b));
+      sub.enums = []; sub.schemas = []; sub.functions = b.functions || [];
+      sub.tables = b.tables.filter(function (t) { return ids[t.id]; }).map(function (t) {
+        var x = JSON.parse(JSON.stringify(t));
+        x.cols.forEach(function (c) { if (c.ref && !ids[c.ref.t]) c.ref = null; });
+        x.constraints = (x.constraints || []).filter(function (k) { return k.kind !== 'fk' || ids[k.ref.t]; });
+        if (!x.constraints.length) delete x.constraints;
+        return x;
+      });
+      var sql = toSQL(sub, {}).split('\n').filter(function (l) { return !/^-- Gerado por/.test(l); }).join('\n');
+      L.push(sql);
+      d.tabelasNovas.forEach(function (t) {
+        t.cols.forEach(function (c) { if (c.ref && !ids[c.ref.t]) L.push(fkStmt(t, c, b)); });
+      });
+    }
+    d.tabelasRemovidas.forEach(function (t) {
+      L.push('-- CUIDADO: tabela ' + chaveTab(t) + ' saiu do modelo. Apaga dados.\n-- DROP TABLE ' + qn(t.schema || 'public', t.name) + ';');
+    });
+    d.alteradas.forEach(function (x) {
+      var tb = x.tabela, nome = qn(tb.schema || 'public', tb.name);
+      x.colNovas.forEach(function (c) {
+        var s = 'ALTER TABLE ' + nome + ' ADD COLUMN ' + q(c.name) + ' ' + c.type + (c.nn || c.pk ? ' NOT NULL' : '') + (c.def ? ' DEFAULT ' + c.def : '') + ';';
+        if (c.nn && !c.def && !c.pk) s += ' -- atenção: NOT NULL sem DEFAULT falha se a tabela já tiver linhas';
+        L.push(s);
+        if (c.ref) L.push(fkStmt(tb, c, b));
+      });
+      x.colRemovidas.forEach(function (c) {
+        L.push('-- CUIDADO: coluna ' + c.name + ' saiu de ' + chaveTab(tb) + '. Apaga dados.\n-- ALTER TABLE ' + nome + ' DROP COLUMN ' + q(c.name) + ';');
+      });
+      x.colAlteradas.forEach(function (r) {
+        var ant = r.ant, novo = r.novo, mud = r.mud;
+        if (mud.indexOf('tipo') >= 0) L.push('ALTER TABLE ' + nome + ' ALTER COLUMN ' + q(novo.name) + ' TYPE ' + novo.type + ' USING ' + q(novo.name) + '::' + novo.type + ';');
+        if (mud.indexOf('nn') >= 0) L.push('ALTER TABLE ' + nome + ' ALTER COLUMN ' + q(novo.name) + (novo.nn || novo.pk ? ' SET' : ' DROP') + ' NOT NULL;');
+        if (mud.indexOf('default') >= 0) L.push('ALTER TABLE ' + nome + ' ALTER COLUMN ' + q(novo.name) + (novo.def ? ' SET DEFAULT ' + novo.def : ' DROP DEFAULT') + ';');
+        if (mud.indexOf('fk') >= 0) {
+          if (ant.ref) L.push('ALTER TABLE ' + nome + ' DROP CONSTRAINT IF EXISTS ' + q(tb.name + '_' + ant.name + '_fkey') + ';');
+          if (novo.ref) L.push(fkStmt(tb, novo, b));
+        }
+        if (mud.indexOf('uq') >= 0) L.push(novo.uq ? 'ALTER TABLE ' + nome + ' ADD UNIQUE (' + q(novo.name) + ');' : '-- UNIQUE de ' + novo.name + ' removido: localize o nome da restrição no banco e use DROP CONSTRAINT.');
+      });
+    });
+    return L.join('\n') + '\n';
+  }
+  /* dicionário de dados em HTML (pode ser impresso como PDF) */
+  function dicionarioHTML(m) {
+    var e = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    var tb = function (id) { return m.tables.find(function (x) { return x.id === id; }); };
+    var cn = function (t, id) { var c = t.cols.find(function (x) { return x.id === id; }); return c ? c.name : '?'; };
+    var h = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dicionário de dados</title><style>' +
+      'body{font:14px system-ui,sans-serif;margin:24px;color:#1c2330}h1{font-size:22px}h2{margin:28px 0 6px;font-size:16px}table{border-collapse:collapse;width:100%;margin-bottom:8px}' +
+      'th,td{border:1px solid #d9dde3;padding:5px 8px;text-align:left;vertical-align:top}th{background:#f0f2f5}code{font:13px ui-monospace,Consolas,monospace}.muted{color:#667085}' +
+      '@media print{h2{break-after:avoid}table{break-inside:auto}tr{break-inside:avoid}}</style></head><body>';
+    h += '<h1>Dicionário de dados</h1><p class="muted">Gerado pelo MADB em ' + e(new Date().toLocaleString('pt-BR')) + ' · ' + m.tables.length + ' tabela(s)</p>';
+    m.tables.forEach(function (t) {
+      h += '<h2><code>' + e(chaveTab(t)) + '</code></h2>' + (t.comment ? '<p>' + e(t.comment) + '</p>' : '');
+      h += '<table><tr><th>Coluna</th><th>Tipo</th><th>Chave</th><th>Obrigatório</th><th>Padrão</th><th>Referência</th><th>Comentário</th></tr>';
+      t.cols.forEach(function (c) {
+        var ref = '';
+        if (c.ref) { var o = tb(c.ref.t); ref = o ? e(chaveTab(o) + '.' + cn(o, c.ref.c)) + ' (' + e(c.del || 'NO ACTION') + ')' : '?'; }
+        var chave = [c.pk ? 'PK' : '', c.uq ? 'UNIQUE' : ''].filter(Boolean).join(' ');
+        h += '<tr><td><code>' + e(c.name) + '</code></td><td>' + e(c.type) + '</td><td>' + e(chave) + '</td><td>' + (c.nn || c.pk ? 'sim' : 'não') + '</td><td>' + e(c.def || '') + '</td><td>' + ref + '</td><td>' + e(c.comment || '') + '</td></tr>';
+      });
+      h += '</table>';
+      if (t.constraints && t.constraints.length) h += '<p><b>Restrições:</b> ' + t.constraints.map(function (k) { return e(k.name || k.kind) + ' (' + e(k.kind) + ')'; }).join(', ') + '</p>';
+      if (t.indexes && t.indexes.length) h += '<p><b>Índices:</b> ' + t.indexes.map(function (x) { return e(x.name); }).join(', ') + '</p>';
+    });
+    if (m.enums && m.enums.length) {
+      h += '<h2>Enums</h2>';
+      m.enums.forEach(function (en) { h += '<p><code>' + e((en.schema || 'public') + '.' + en.name) + '</code>: ' + en.values.map(function (v) { return e(v); }).join(', ') + '</p>'; });
+    }
+    return h + '</body></html>';
+  }
   function emptyModel() { return { version: FORMAT_VERSION, options: {}, schemas: [], enums: [], functions: [], tables: [] }; }
 
   return {
@@ -1166,7 +1313,7 @@
     parseJSON: parseJSON, normalize: normalize, validate: validate, load: load, loadObject: loadObject,
     serialize: serialize, exportJSON: exportJSON, toSQL: toSQL, toMermaid: toMermaid, autoLayout: autoLayout, tableHeight: tableHeight,
     newId: newId, findTable: findTable, findCol: findCol, tableById: tableById, colById: colById, fkList: fkList, summary: summary, emptyModel: emptyModel,
-    fromDDL: fromDDL, looksLikeDDL: looksLikeDDL,
+    fromDDL: fromDDL, looksLikeDDL: looksLikeDDL, diffModels: diffModels, resumoDiff: resumoDiff, migrationSQL: migrationSQL, dicionarioHTML: dicionarioHTML,
     stableStringify: stableStringify, clone: clone, baseType: baseType, q: q, qn: qn, tname: tname, hasUniqueOn: hasUniqueOn, prune: prune
   };
 });
