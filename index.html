@@ -406,7 +406,7 @@ button:active:not(:disabled){transform:scale(.97)}
 </datalist>
 <script>
 'use strict';
-const W=230,HH=34,RH=22,HEAD=44,COLGAP=70,TGAP=40;
+const W=280,HH=34,RH=22,HEAD=44,COLGAP=70,TGAP=40;
 let warnKey='',warnsHidden=true,lastWarnText='';
 const WARN_SEEN={};let WARN_FORCE=false;
 const colSel=new Set();let colSelTid=null;let pendingText='';
@@ -922,8 +922,8 @@ function renderDiagram(){
       const fk=c.ref||compFk.has(c.id);
       const tag=c.pk&&fk?'PK·FK':c.pk?'PK':fk?'FK':'';
       o+=`<text class="${c.pk?'tag-pk':'tag-fk'}" x="10" y="${y+15}">${tag}</text>
-      <text class="cn" x="${tag?(tag.length>2?44:28):12}" y="${y+15}" ${c.pk?'font-weight="600"':''}>${esc(c.name)}${(c.nn||c.pk)?'':'?'}</text>
-      <text class="ct${enumNames.has(c.type)?' enumt':''}" ${enumNames.has(c.type)?`data-enum="${esc(c.type)}"`:''} x="${W-10}" y="${y+15}" text-anchor="end">${enumNames.has(c.type)?'◆ ':''}${esc(c.type.length>16?c.type.slice(0,15)+'…':c.type)}</text>`;
+      <text class="cn" x="${tag?(tag.length>2?44:28):12}" y="${y+15}" ${c.pk?'font-weight="600"':''}>${esc(c.name.length>30?c.name.slice(0,29)+'…':c.name)}${(c.nn||c.pk)?'':'?'}<title>${esc(c.name)} : ${esc(c.type)}</title></text>
+      <text class="ct${enumNames.has(c.type)?' enumt':''}" ${enumNames.has(c.type)?`data-enum="${esc(c.type)}"`:''} x="${W-10}" y="${y+15}" text-anchor="end">${enumNames.has(c.type)?'◆ ':''}${esc(c.type.length>24?c.type.slice(0,23)+'…':c.type)}</text>`;
     });
     o+='</g>';
   });
