@@ -290,7 +290,13 @@ button:active:not(:disabled){transform:scale(.97)}
 .fkpi.cur{color:var(--accent)}
 .fkpi.none{color:var(--muted);cursor:default;font-family:inherit}
 .ribbon-wrap{flex-direction:column;align-items:stretch;gap:0;padding:0;background:var(--panel2)}
-.rtabs{display:flex;gap:2px;padding:4px 8px 0;border-bottom:1px solid var(--line)}
+.rtabs{display:flex;gap:2px;padding:4px 8px 0;border-bottom:1px solid var(--line);align-items:center;flex-wrap:wrap}
+.rstatus{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted);padding-bottom:3px}
+.rstatus label{display:flex;gap:4px;align-items:center}
+.rbtog{background:none;border:1px solid transparent;border-radius:6px;color:var(--muted);cursor:pointer;padding:2px 9px;margin:0 0 3px 4px;font-size:12px;line-height:1.2}
+.rbtog:hover{border-color:var(--line);color:var(--text)}
+.ribbon-wrap.collapsed .ribbon{display:none}
+.ribbon-wrap.collapsed .rtabs{border-bottom:1px solid var(--line)}
 .rt{background:none;border:1px solid transparent;border-bottom:none;border-radius:6px 6px 0 0;padding:5px 14px;color:var(--muted);cursor:pointer;font-size:13px}
 .rt.on{background:var(--panel);color:var(--text);border-color:var(--line);margin-bottom:-1px}
 .ribbon{background:var(--panel);border-bottom:1px solid var(--line);min-height:62px}
@@ -334,18 +340,6 @@ button:active:not(:disabled){transform:scale(.97)}
     <div class="mact"><button id="mCancel">Cancelar</button><button id="mOk" class="primary">OK</button></div>
   </div>
 </div>
-<div class="statusbar" id="status">
-  <span id="origin"></span>
-  <button class="sm ghost" id="bWarn" hidden data-tip="Avisos desta arquitetura (clique para ver ou ocultar)">⚠ 0</button>
-  <span class="spacer"></span>
-  <button class="sm ghost" id="bOpen" data-tip="Abrir um arquivo .json ou .sql (ou arraste o arquivo para a página)">Abrir arquivo</button>
-  <button class="sm ghost" id="bLink" data-tip="Vincular a um arquivo .json para sincronizar" hidden>Vincular</button>
-  <button class="sm ghost" id="bReload" data-tip="Ler de novo o arquivo vinculado" hidden>Recarregar</button>
-  <button class="sm ghost" id="bSave" data-tip="Gravar esta arquitetura no arquivo vinculado" hidden>Gravar</button>
-  <label id="autoW" hidden data-tip="Acompanhar o arquivo vinculado automaticamente"><input type="checkbox" id="optAuto"> Auto</label>
-  <input type="file" id="cmpIn" accept=".json,.sql,application/json,text/plain" hidden>
-  <input type="file" id="fileIn" accept=".json,.sql,application/json,text/plain" hidden>
-</div>
 <div class="modal-bg mgr-bg" id="mgr" hidden><div class="mg" role="dialog" aria-label="Schemas e tabelas"></div></div>
 <div class="dropov" id="dropov" hidden>Solte o arquivo .json ou .sql para importar</div>
 <div class="pop" id="pop" hidden></div>
@@ -365,6 +359,18 @@ button:active:not(:disabled){transform:scale(.97)}
           <button class="rt on" data-rt="tab" role="tab">Tabela</button>
           <button class="rt" data-rt="dia" role="tab">Diagrama</button>
           <button class="rt" data-rt="ver" role="tab">Exibir</button>
+          <div class="rstatus" id="status">
+            <span id="origin"></span>
+            <button class="sm ghost" id="bWarn" hidden data-tip="Avisos desta arquitetura (clique para ver ou ocultar)">⚠ 0</button>
+            <button class="sm ghost" id="bOpen" data-tip="Abrir um arquivo .json ou .sql (ou arraste o arquivo para a página)">Abrir arquivo</button>
+            <button class="sm ghost" id="bLink" data-tip="Vincular a um arquivo .json para sincronizar" hidden>Vincular</button>
+            <button class="sm ghost" id="bReload" data-tip="Ler de novo o arquivo vinculado" hidden>Recarregar</button>
+            <button class="sm ghost" id="bSave" data-tip="Gravar esta arquitetura no arquivo vinculado" hidden>Gravar</button>
+            <label id="autoW" hidden data-tip="Acompanhar o arquivo vinculado automaticamente"><input type="checkbox" id="optAuto"> Auto</label>
+            <input type="file" id="cmpIn" accept=".json,.sql,application/json,text/plain" hidden>
+            <input type="file" id="fileIn" accept=".json,.sql,application/json,text/plain" hidden>
+          </div>
+          <button class="rbtog" id="bRet" data-tip="Recolher a barra de ferramentas" aria-label="Recolher ou mostrar a barra de ferramentas">▴</button>
         </div>
         <div class="ribbon">
           <div class="grp on" data-g="tab">
@@ -2017,7 +2023,19 @@ function moverColuna(src,c,dst){
 document.querySelectorAll('.rt').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.rt').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('.grp').forEach(g=>g.classList.toggle('on',g.dataset.g===b.dataset.rt));
+  ribSet(false);
 });
+/* barra retrátil: recolhida, mostra só as abas; clicar numa aba ou em ▴ reabre */
+const RIB=document.querySelector('.ribbon-wrap');
+function ribSet(c){
+  RIB.classList.toggle('collapsed',c);
+  const b=$('#bRet');
+  b.textContent=c?'▾':'▴';
+  b.dataset.tip=c?'Mostrar a barra de ferramentas':'Recolher a barra de ferramentas';
+  try{localStorage.setItem('madb_rib',c?'1':'0')}catch(e){}
+}
+$('#bRet').onclick=()=>ribSet(!RIB.classList.contains('collapsed'));
+ribSet((()=>{try{return localStorage.getItem('madb_rib')==='1'}catch(e){return false}})());
 
 /* ---------- barra do diagrama ---------- */
 $('#bLayout').onclick=()=>{histBefore(null);organizarGrade();needFit=true;renderOut()};
