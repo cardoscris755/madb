@@ -867,12 +867,21 @@ $('#editor').addEventListener('click',e=>{
   if(a.startsWith('del'))confirmDel(delLabel(a,btn),()=>act(a,btn,sub));
   else{histBefore(null);act(a,btn,sub)}
 });
+/* nova tabela: pede o nome e lista os schemas existentes para escolher */
 $('#bAddT').onclick=()=>{
-  histBefore(null);
   const n=S.tables.length+1;
-  const t=mkTable('tabela_'+n,40+(n%4)*260,40+Math.floor(n/4)*220);
-  mkCol(t,'id','bigint',{pk:true,nn:true,identity:'ALWAYS'});
-  sel=t.id;renderAll();
+  const atual=sel!==null&&sel!==MODEL&&tOf(sel)?(tOf(sel).schema||'public'):'public';
+  openModal({title:'Nova tabela',value:'tabela_'+n,ok:'Criar',
+    extra:'<label class="ul">Schema<select id="mSchema">'+schemaNames().map(s=>'<option value="'+esc(s)+'"'+(s===atual?' selected':'')+'>'+esc(s)+'</option>').join('')+'</select></label>',
+    onOk:name=>{
+      const nome=String(name||'').trim().replace(/\s+/g,'_')||'tabela_'+n;
+      const sc=($('#mSchema')||{}).value||'public';
+      histBefore(null);
+      const t=mkTable(nome,40+(n%4)*260,40+Math.floor(n/4)*220);
+      if(sc!=='public'){t.schema=sc;ensureSchema(sc)}
+      mkCol(t,'id','bigint',{pk:true,nn:true,identity:'ALWAYS'});
+      sel=t.id;renderAll();
+    }});
 };
 
 /* ---------- diagrama ---------- */
