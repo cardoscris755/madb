@@ -306,6 +306,23 @@ button:active:not(:disabled){transform:scale(.97)}
 .glbl{font-size:10.5px;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);text-align:center;padding-top:3px;width:100%}
 .grp .glbl{order:2}
 .zl{min-width:48px;text-align:center;font-size:12px;color:var(--muted);align-self:center}
+.tpb{position:fixed;z-index:160;background:var(--panel);border:1px solid var(--accent);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.45);padding:6px;display:flex;flex-direction:column;max-height:340px;animation:mdb-drop .12s ease-out}
+.tpb .tpq{width:100%;box-sizing:border-box;margin-bottom:6px}
+.tpl{overflow:auto;min-height:0}
+.tpg{font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);padding:7px 8px 2px}
+.gshl{fill:var(--accent);fill-opacity:.10;stroke:var(--accent);stroke-width:3;pointer-events:none;animation:mdb-hl .8s ease-in-out 4}
+@keyframes mdb-hl{0%,100%{stroke-opacity:1;stroke-width:3}50%{stroke-opacity:.25;stroke-width:7}}
+@media (prefers-reduced-motion:reduce){.gshl{animation:none}}
+/* a janela de confirmação/entrada fica acima de tudo (inclusive da tela de Schemas) */
+#modal{z-index:300}
+.tgl{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;user-select:none}
+.tgl[hidden]{display:none}
+.tgl input{position:absolute;opacity:0;width:0;height:0}
+.tgk{width:34px;height:18px;border-radius:9px;background:var(--line);position:relative;transition:background .15s;flex:none}
+.tgk::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--muted);transition:transform .15s,background .15s}
+.tgl input:checked+.tgk{background:var(--accent)}
+.tgl input:checked+.tgk::after{transform:translateX(16px);background:var(--accent-ink)}
+.tgl input:focus-visible+.tgk{outline:2px solid var(--accent);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -359,14 +376,10 @@ button:active:not(:disabled){transform:scale(.97)}
           <button class="rt on" data-rt="tab" role="tab">Tabela</button>
           <button class="rt" data-rt="dia" role="tab">Diagrama</button>
           <button class="rt" data-rt="ver" role="tab">Exibir</button>
+          <button class="rt" data-rt="arq" role="tab">Arquivo</button>
           <div class="rstatus" id="status">
             <span id="origin"></span>
             <button class="sm ghost" id="bWarn" hidden data-tip="Avisos desta arquitetura (clique para ver ou ocultar)">⚠ 0</button>
-            <button class="sm ghost" id="bOpen" data-tip="Abrir um arquivo .json ou .sql (ou arraste o arquivo para a página)">Abrir arquivo</button>
-            <button class="sm ghost" id="bLink" data-tip="Vincular a um arquivo .json para sincronizar" hidden>Vincular</button>
-            <button class="sm ghost" id="bReload" data-tip="Ler de novo o arquivo vinculado" hidden>Recarregar</button>
-            <button class="sm ghost" id="bSave" data-tip="Gravar esta arquitetura no arquivo vinculado" hidden>Gravar</button>
-            <label id="autoW" hidden data-tip="Acompanhar o arquivo vinculado automaticamente"><input type="checkbox" id="optAuto"> Auto</label>
             <input type="file" id="cmpIn" accept=".json,.sql,application/json,text/plain" hidden>
             <input type="file" id="fileIn" accept=".json,.sql,application/json,text/plain" hidden>
           </div>
@@ -390,6 +403,22 @@ button:active:not(:disabled){transform:scale(.97)}
               <button class="sm" id="bLayouts" data-tip="Salvar a organização atual com nome, e aplicar ou excluir organizações salvas">Layouts</button>
             </div>
             <div class="glbl">Layout</div>
+          </div>
+          <div class="grp" data-g="arq">
+            <div class="gbtns">
+              <button class="sm" id="bOpen" data-tip="Abrir um arquivo .json ou .sql como nova arquitetura (ou arraste o arquivo para a página)">Abrir arquivo</button>
+              <button class="sm" id="bLink" data-tip="Ligar esta arquitetura a um arquivo .json do seu computador, para salvar nele e ler dele" hidden>Vincular arquivo</button>
+            </div>
+            <div class="glbl">Abrir</div>
+          </div>
+          <div class="grp" data-g="arq">
+            <div class="gbtns">
+              <button class="sm primary" id="bSave" data-tip="Grava o que está na tela dentro do arquivo vinculado (substitui o conteúdo do arquivo)" hidden>Salvar no arquivo</button>
+              <button class="sm" id="bReload" data-tip="Lê o arquivo vinculado de novo e traz para a tela o que mudou nele" hidden>Atualizar do arquivo</button>
+              <label id="autoW" class="tgl" hidden data-tip="Ligado: a cada 2 segundos o MADB lê o arquivo vinculado e atualiza a tela sozinho quando ele muda. Não salva no arquivo."><input type="checkbox" id="optAuto"><span class="tgk"></span><span>Atualizar sozinho: <b id="autoTxt">desligado</b></span></label>
+              <span class="un" id="arqHint">Vincule um arquivo .json para salvar nele e acompanhar mudanças.</span>
+            </div>
+            <div class="glbl">Arquivo vinculado</div>
           </div>
           <div class="grp" data-g="ver">
             <div class="gbtns">
@@ -630,7 +659,7 @@ function partHTML(t){
 function colHTML(t,c){
   return `<div class="col" data-cid="${c.id}">
     <div class="l1"><input class="nm" type="text" data-f="name" value="${esc(c.name)}" placeholder="nome">
-      <input class="ty" type="text" list="types" data-f="type" value="${esc(c.type)}" placeholder="tipo">
+      <input class="ty" type="text" autocomplete="off" data-f="type" data-tp="1" value="${esc(c.type)}" placeholder="tipo">
       <button class="sm danger" data-a="delC" title="Remover coluna">✕</button></div>
     <div class="l2">
       <label><input type="checkbox" data-f="pk" ${c.pk?'checked':''}>PK</label>
@@ -1035,7 +1064,7 @@ function openPop(t,c,anchor){
   popCtx={t:t.id,c:c.id};
   const p=$('#pop');
   p.innerHTML=`<div class="pr1"><input type="text" data-pp="name" value="${esc(c.name)}" aria-label="nome da coluna">
-      <input type="text" list="types" data-pp="type" value="${esc(c.type)}" aria-label="tipo"></div>
+      <input type="text" autocomplete="off" data-pp="type" data-tp="1" value="${esc(c.type)}" aria-label="tipo"></div>
     <div class="pr2"><label><input type="checkbox" data-pp="pk" ${c.pk?'checked':''}>PK</label>
       <label><input type="checkbox" data-pp="nn" ${c.nn||c.pk?'checked':''} ${c.pk?'disabled':''}>NOT NULL</label>
       <label><input type="checkbox" data-pp="uq" ${c.uq?'checked':''}>UNIQUE</label></div>
@@ -1418,10 +1447,12 @@ const casaBusca=t=>!mgrQ||t.name.toLowerCase().includes(mgrQ.toLowerCase());
 const visibleTabs=()=>S.tables.filter(casaBusca);
 function ensureSchema(n){if(n==='public')return;S.schemas=S.schemas||[];if(!S.schemas.some(x=>x.name===n))S.schemas.push({name:n})}
 function afterMgr(msg){setNotice(msg);renderAll();renderMgr()}
+const enumsDe=n=>S.enums.filter(e=>(e.schema||'public')===n&&(!mgrQ||e.name.toLowerCase().includes(mgrQ.toLowerCase())));
+const enumRef=e=>(e.schema||'public')==='public'?e.name:e.schema+'.'+e.name;
 function renderMgr(){
   const names=schemaNames();
-  let h='<div class="mh"><b>Schemas e tabelas</b><span class="spacer"></span><button class="sm ghost" data-m="close" aria-label="Fechar">×</button></div>';
-  h+='<div class="mtool"><input type="text" id="mgQ" placeholder="Buscar tabela…" value="'+esc(mgrQ)+'">'
+  let h='<div class="mh"><b>Schemas, tabelas e enums</b><span class="spacer"></span><button class="sm ghost" data-m="close" aria-label="Fechar">×</button></div>';
+  h+='<div class="mtool"><input type="text" id="mgQ" placeholder="Buscar tabela ou enum…" value="'+esc(mgrQ)+'">'
     +'<button class="sm" data-m="all">Selecionar todas</button><button class="sm" data-m="none">Limpar seleção</button>'
     +'<span class="spacer"></span><button class="sm primary" data-m="newS">+ Schema</button></div>';
   h+='<div class="mlist">';
@@ -1429,13 +1460,15 @@ function renderMgr(){
     const ts=S.tables.filter(t=>ofSchema(t,n)&&casaBusca(t));
     const todas=S.tables.filter(t=>ofSchema(t,n));
     const ne=S.enums.filter(e=>(e.schema||'public')===n).length+(S.functions||[]).filter(f=>(f.schema||'public')===n).length;
-    const marcado=ts.length>0&&ts.every(t=>mgrSel.has(t.id));
-    h+='<section class="mgs"><div class="mgh"><input type="checkbox" data-m="grp" data-s="'+esc(n)+'"'+(marcado?' checked':'')+(ts.length?'':' disabled')+'>'
-      +'<b>'+esc(n)+'</b><span class="muted">'+todas.length+' tabela(s) · '+ne+' enum/função</span><span class="spacer"></span>'
+    const es=enumsDe(n);
+    const marcado=ts.length+es.length>0&&ts.every(t=>mgrSel.has(t.id))&&es.every(e=>mgrSel.has(e.id));
+    h+='<section class="mgs"><div class="mgh"><input type="checkbox" data-m="grp" data-s="'+esc(n)+'"'+(marcado?' checked':'')+(ts.length+es.length?'':' disabled')+'>'
+      +'<b>'+esc(n)+'</b><span class="muted">'+todas.length+' tabela(s) · '+S.enums.filter(e=>(e.schema||'public')===n).length+' enum(s) · '+(S.functions||[]).filter(f=>(f.schema||'public')===n).length+' função(ões)</span><span class="spacer"></span>'
       +'<button class="sm ghost" data-m="ren" data-s="'+esc(n)+'">Renomear</button>'
       +'<button class="sm ghost danger" data-m="del" data-s="'+esc(n)+'">Excluir</button></div>';
     h+=ts.map(t=>'<label class="mrow"><input type="checkbox" data-m="tab" data-id="'+t.id+'"'+(mgrSel.has(t.id)?' checked':'')+'><span class="mn">'+esc(t.name)+'</span><span class="muted">'+t.cols.length+' colunas</span></label>').join('')
-      ||'<div class="muted pad">'+(mgrQ?'Nenhuma tabela com esse nome':'Sem tabelas')+'</div>';
+      ||(es.length?'':'<div class="muted pad">'+(mgrQ?'Nada com esse nome':'Sem tabelas nem enums')+'</div>');
+    h+=es.map(e=>'<label class="mrow"><input type="checkbox" data-m="tab" data-id="'+e.id+'"'+(mgrSel.has(e.id)?' checked':'')+'><span class="mn"><span class="enumt">◆</span> '+esc(e.name)+'</span><span class="muted">enum · '+e.values.length+' valores</span></label>').join('');
     h+='</section>';
   });
   h+='</div>';
@@ -1451,8 +1484,18 @@ function mgrMover(){
   histBefore(null);ensureSchema(to);
   let n=0;
   ids.forEach(id=>{const t=tOf(id);if(t&&!ofSchema(t,to)){t.schema=to;t.x=null;t.y=null;n++}});
+  /* enums: muda o schema e corrige o tipo das colunas que usam o enum */
+  let ne=0;const pulados=[];
+  ids.forEach(id=>{
+    const e=S.enums.find(x=>x.id===id);if(!e||(e.schema||'public')===to)return;
+    if(S.enums.some(x=>x!==e&&(x.schema||'public')===to&&x.name===e.name)){pulados.push(e.name);return}
+    const antigos=[enumRef(e),(e.schema||'public')+'.'+e.name];
+    e.schema=to;const novo=enumRef(e);
+    S.tables.forEach(t=>t.cols.forEach(c=>{antigos.forEach(a=>{if(c.type===a)c.type=novo;else if(c.type===a+'[]')c.type=novo+'[]'})}));
+    ne++;
+  });
   mgrSel.clear();
-  afterMgr(n+' tabela(s) movida(s) para "'+to+'".');
+  afterMgr(n+' tabela(s) e '+ne+' enum(s) movido(s) para "'+to+'".'+(pulados.length?' Não movi '+pulados.join(', ')+': já existe enum com esse nome lá.':''));
 }
 function novoSchema(){
   openModal({title:'Novo schema',value:'novo_schema',ok:'Criar',msg:'Depois, marque as tabelas e use "Mover".',
@@ -1483,7 +1526,7 @@ function renomearSchema(old){
 function excluirSchema(n){
   if(n==='public'){setNotice('O schema public não pode ser excluído.');renderOut(true);return}
   const uso=S.tables.filter(t=>ofSchema(t,n)).length+S.enums.filter(e=>(e.schema||'public')===n).length+(S.functions||[]).filter(f=>(f.schema||'public')===n).length;
-  if(uso){setNotice('Não dá para excluir "'+n+'": ainda tem '+uso+' item(ns). Mova as tabelas antes.');renderOut(true);renderMgr();return}
+  if(uso){setNotice('Não dá para excluir "'+n+'": ainda tem '+uso+' item(ns). Mova as tabelas e os enums antes.');renderOut(true);renderMgr();return}
   confirmDel('o schema "'+n+'"',()=>{S.schemas=(S.schemas||[]).filter(s=>s.name!==n);afterMgr('Schema "'+n+'" excluído.')});
 }
 $('#bSchemas').onclick=abrirMgr;
@@ -1492,7 +1535,7 @@ $('#mgr').addEventListener('click',e=>{
   const b=e.target.closest('[data-m]');if(!b)return;
   const a=b.dataset.m,sn=b.dataset.s;
   if(a==='close')fecharMgr();
-  else if(a==='all'){visibleTabs().forEach(t=>mgrSel.add(t.id));renderMgr()}
+  else if(a==='all'){visibleTabs().forEach(t=>mgrSel.add(t.id));schemaNames().forEach(n=>enumsDe(n).forEach(e=>mgrSel.add(e.id)));renderMgr()}
   else if(a==='none'){mgrSel.clear();renderMgr()}
   else if(a==='newS')novoSchema();
   else if(a==='ren')renomearSchema(sn);
@@ -1503,7 +1546,7 @@ $('#mgr').addEventListener('change',e=>{
   const el=e.target;
   if(el.dataset.m==='tab'){el.checked?mgrSel.add(el.dataset.id):mgrSel.delete(el.dataset.id);renderMgr()}
   else if(el.dataset.m==='grp'){
-    S.tables.filter(t=>ofSchema(t,el.dataset.s)&&casaBusca(t)).forEach(t=>{el.checked?mgrSel.add(t.id):mgrSel.delete(t.id)});
+    S.tables.filter(t=>ofSchema(t,el.dataset.s)&&casaBusca(t)).concat(enumsDe(el.dataset.s)).forEach(t=>{el.checked?mgrSel.add(t.id):mgrSel.delete(t.id)});
     renderMgr();
   }
 });
@@ -1516,8 +1559,28 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#mgr').hidden)f
 
 /* ---------- busca geral (Ctrl+K): tabelas, colunas, schemas e enums ---------- */
 const GS={items:[],i:0};
-function irTabela(id){sel=id;closePop();renderAll();const t=tOf(id);if(t){const cv=$('#canvas');panX=cv.clientWidth/2-(t.x+W/2)*zoom;panY=cv.clientHeight/2-(t.y+HH)*zoom;applyView()}}
-function irColuna(tid,cid){irTabela(tid);const t=tOf(tid),c=t&&cOf(t,cid);if(c)openPop(t,c)}
+/* destaque do resultado da busca: contorno pulsando na tabela ou na coluna */
+let HL=null,HL_T=0;
+function hlSvg(){
+  if(!HL||Date.now()>HL.until)return '';
+  const t=tOf(HL.tid);if(!t||t.x==null)return '';
+  const i=HL.cid?t.cols.findIndex(c=>c.id===HL.cid):-1;
+  return i>=0
+    ?'<rect class="gshl" x="'+(t.x-4)+'" y="'+(t.y+HH+i*RH-2)+'" width="'+(W+8)+'" height="'+(RH+4)+'" rx="6"/>'
+    :'<rect class="gshl" x="'+(t.x-9)+'" y="'+(t.y-9)+'" width="'+(W+18)+'" height="'+(tH(t)+18)+'" rx="14"/>';
+}
+function irTabela(id,cid){
+  sel=id;closePop();
+  HL={tid:id,cid:cid||null,until:Date.now()+3200};
+  clearTimeout(HL_T);HL_T=setTimeout(()=>{HL=null;document.querySelectorAll('.gshl').forEach(x=>x.remove())},3200);
+  renderAll();
+  const t=tOf(id);if(!t)return;
+  if(zoom<0.7)zoom=1;
+  const i=cid?t.cols.findIndex(c=>c.id===cid):-1;
+  const cy=i>=0?t.y+HH+i*RH+RH/2:t.y+Math.min(tH(t)/2,220);
+  const cv=$('#canvas');panX=cv.clientWidth/2-(t.x+W/2)*zoom;panY=cv.clientHeight/2-cy*zoom;applyView();
+}
+function irColuna(tid,cid){irTabela(tid,cid);const t=tOf(tid),c=t&&cOf(t,cid);if(c)openPop(t,c)}
 function gsItems(q){
   const s=q.trim().toLowerCase();if(!s)return [];
   const hit=(...ps)=>ps.some(p=>String(p||'').toLowerCase().includes(s));
@@ -2037,6 +2100,90 @@ function ribSet(c){
 $('#bRet').onclick=()=>ribSet(!RIB.classList.contains('collapsed'));
 ribSet((()=>{try{return localStorage.getItem('madb_rib')==='1'}catch(e){return false}})());
 
+/* ---------- seletor de tipo de dado: todos os tipos do PostgreSQL, com busca ---------- */
+const PG_TIPOS=[
+  ['Numéricos',['smallint','integer','bigint','decimal','numeric','numeric(12,2)','real','double precision','smallserial','serial','bigserial','money']],
+  ['Texto',['text','varchar','varchar(255)','char','char(1)','character varying','character','name','"char"']],
+  ['Data e hora',['date','time','time without time zone','timetz','time with time zone','timestamp','timestamp without time zone','timestamptz','timestamp with time zone','interval']],
+  ['Lógico, binário e UUID',['boolean','bytea','uuid']],
+  ['JSON e XML',['json','jsonb','jsonpath','xml']],
+  ['Rede',['inet','cidr','macaddr','macaddr8']],
+  ['Geométricos',['point','line','lseg','box','path','polygon','circle']],
+  ['Bits e busca de texto',['bit','bit(8)','bit varying','varbit','tsvector','tsquery']],
+  ['Faixas (range)',['int4range','int8range','numrange','tsrange','tstzrange','daterange','int4multirange','int8multirange','nummultirange','tsmultirange','tstzmultirange','datemultirange']],
+  ['Arrays',['integer[]','bigint[]','text[]','varchar(255)[]','uuid[]','jsonb[]','boolean[]','numeric[]','timestamptz[]']],
+  ['Identificadores e outros',['oid','regclass','regproc','regtype','pg_lsn','pg_snapshot','txid_snapshot']]
+];
+let TP=null,TP_SKIP=false;
+function tpFechar(){if(TP){TP.box.remove();TP=null}}
+function tpPos(){
+  if(!TP)return;
+  const r=TP.input.getBoundingClientRect(),w=Math.max(r.width,280);
+  TP.box.style.width=w+'px';
+  TP.box.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+'px';
+  const h=TP.box.offsetHeight;
+  TP.box.style.top=(r.bottom+4+h>innerHeight&&r.top-4-h>8?r.top-4-h:r.bottom+4)+'px';
+}
+function tpMarca(){
+  if(!TP)return;
+  TP.box.querySelectorAll('.tpi').forEach(el=>el.classList.toggle('on',+el.dataset.i===TP.i));
+  const el=TP.box.querySelector('.tpi[data-i="'+TP.i+'"]');if(el&&el.scrollIntoView)el.scrollIntoView({block:'nearest'});
+}
+function tpLista(){
+  if(!TP)return;
+  const q=TP.q.value.trim(),ql=q.toLowerCase();
+  const grupos=PG_TIPOS.map(g=>[g[0],g[1]]);
+  const en=S.enums.map(e=>e.schema==='public'?e.name:e.schema+'.'+e.name);
+  if(en.length)grupos.push(['Enums do modelo',en]);
+  const itens=[];let html='';
+  grupos.forEach(([n,l])=>{
+    const f=l.filter(x=>!ql||x.toLowerCase().includes(ql)||n.toLowerCase().includes(ql));
+    if(!f.length)return;
+    html+='<div class="tpg">'+esc(n)+'</div>';
+    f.forEach(x=>{html+='<div class="fkpi tpi'+(x===TP.input.value?' cur':'')+'" data-i="'+itens.length+'">'+esc(x)+'</div>';itens.push(x)});
+  });
+  if(q&&!itens.some(x=>x.toLowerCase()===ql)){
+    html+='<div class="tpg">Outro</div><div class="fkpi tpi" data-i="'+itens.length+'">Usar “'+esc(q)+'”</div>';itens.push(q);
+  }
+  if(!itens.length)html='<div class="fkpi none">Nada encontrado</div>';
+  TP.itens=itens;TP.i=0;TP.list.innerHTML=html;tpMarca();tpPos();
+}
+function tpEscolher(i){
+  const v=TP&&TP.itens[i];if(v==null)return;
+  const inp=TP.input;tpFechar();
+  inp.value=v;inp.dispatchEvent(new Event('input',{bubbles:true}));
+}
+function tpAbrir(input){
+  tpFechar();
+  const box=document.createElement('div');box.className='tpb';
+  box.innerHTML='<input type="search" class="tpq" placeholder="Buscar tipo de dado…" autocomplete="off"><div class="tpl"></div>';
+  document.body.appendChild(box);
+  TP={input:input,box:box,q:box.querySelector('.tpq'),list:box.querySelector('.tpl'),itens:[],i:0};
+  TP.q.addEventListener('input',tpLista);
+  TP.q.addEventListener('keydown',e=>{
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const n=TP.itens.length;if(!n)return;TP.i=(TP.i+(e.key==='ArrowDown'?1:-1)+n)%n;tpMarca()}
+    else if(e.key==='Enter'){e.preventDefault();tpEscolher(TP.i)}
+    else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();const inp=TP.input;tpFechar();inp.focus()}
+  });
+  box.addEventListener('mousedown',e=>{
+    const it=e.target.closest('.tpi');
+    if(it){e.preventDefault();tpEscolher(+it.dataset.i)}
+  });
+  tpLista();TP.q.focus();
+}
+document.addEventListener('mousedown',e=>{
+  const t=e.target;
+  if(t.closest&&t.closest('.tpb'))return;
+  const inp=t.closest&&t.closest('input[data-tp]');
+  if(inp&&e.button===0){e.preventDefault();tpAbrir(inp);return}
+  tpFechar();
+});
+document.addEventListener('keydown',e=>{
+  const t=e.target;
+  if(!TP&&t&&t.matches&&t.matches('input[data-tp]')&&(e.key==='ArrowDown'||e.key==='Enter')){e.preventDefault();tpAbrir(t)}
+});
+window.addEventListener('resize',tpPos);
+
 /* ---------- barra do diagrama ---------- */
 $('#bLayout').onclick=()=>{histBefore(null);organizarGrade();needFit=true;renderOut()};
 $('#bFit').onclick=()=>{needFit=true;renderDiagram()};
@@ -2051,7 +2198,7 @@ $('#bZm').onclick=()=>setZoom(zoom/1.2);
 
 /* câmera: zoom e pan sem barra de rolagem. O ponto sob o cursor fica parado ao dar zoom */
 const worldT=()=>`translate(${panX} ${panY}) scale(${zoom})`;
-const worldG=o=>`<g id="world" transform="${worldT()}">${o}<g id="rcur"></g></g>`;
+const worldG=o=>`<g id="world" transform="${worldT()}">${o}${hlSvg()}<g id="rcur"></g></g>`;
 function applyView(){
   const w=$('#world');if(w)w.setAttribute('transform',worldT());
   const cv=$('#canvas');
@@ -2112,9 +2259,14 @@ const srvPadrao=()=>{try{return localStorage.getItem(SRV_KEY)||SRV_PADRAO}catch(
 const salaAtiva=()=>!!(SALA.ws&&SALA.ws.readyState===1);
 const editando=()=>{const a=document.activeElement;return !!a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.tagName==='SELECT')&&!!a.closest('#editor,#pop,#relp')};
 function randId(){const a=new Uint8Array(12);crypto.getRandomValues(a);return Array.from(a,b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('')}
+/* o nome da sala viaja junto com o modelo: é o mesmo para todos */
+const metaAtual=()=>({options:S.options||{},schemas:S.schemas||[],enums:S.enums||[],functions:S.functions||[],layouts:S.layouts||[],shapes:S.shapes||[],nome:cur().name});
 function applyMeta(meta){
   S.options=meta.options||{};S.schemas=meta.schemas||[];S.enums=meta.enums||[];S.functions=meta.functions||[];S.layouts=meta.layouts||[];S.shapes=meta.shapes||[];
-  SALA.lastMeta=JSON.stringify({options:S.options,schemas:S.schemas,enums:S.enums,functions:S.functions,layouts:S.layouts,shapes:S.shapes});
+  const w=cur(),nome=typeof meta.nome==='string'?meta.nome.trim().slice(0,80):'';
+  if(nome&&w.name!==nome){w.name=nome;renderWs();setSalaStatus()}
+  /* sala antiga, ainda sem nome: quem tem um nome próprio envia o seu */
+  SALA.lastMeta=(nome||w.name==='Sala compartilhada')?JSON.stringify(metaAtual()):'';
 }
 function salaConectar(room,srv){
   salaSair();
@@ -2152,7 +2304,7 @@ function salaEnviar(){
   S.tables.forEach(t=>{const s=JSON.stringify(t);now[t.id]=s;if(SALA.lastT[t.id]!==s)set[t.id]=JSON.parse(s)});
   const del=Object.keys(SALA.lastT).filter(id=>!(id in now));
   const order=S.tables.map(t=>t.id),orderS=JSON.stringify(order);
-  const meta={options:S.options||{},schemas:S.schemas||[],enums:S.enums||[],functions:S.functions||[],layouts:S.layouts||[],shapes:S.shapes||[]},metaS=JSON.stringify(meta);
+  const meta=metaAtual(),metaS=JSON.stringify(meta);
   const msg={type:'patch'};let any=false;
   if(Object.keys(set).length||del.length){msg.set=set;msg.del=del;any=true}
   if(orderS!==SALA.lastOrder){msg.order=order;any=true}
@@ -2193,10 +2345,11 @@ function salaRecebe(m){
     SALA.ready=true;
     if(!ids.length){
       // sala nova: sobe o modelo local
-      if(S.tables.length){SALA.lastT={};SALA.lastOrder='';SALA.lastMeta='';salaEnviar()}
+      if(S.tables.length||cur().name!=='Sala compartilhada'){SALA.lastT={};SALA.lastOrder='';SALA.lastMeta='';salaEnviar()}
       return;
     }
     salaAplicar(m,ids);
+    salaEnviar();
     return;
   }
   if(!SALA.ready)return;
@@ -2236,6 +2389,16 @@ function salaCriar(){
   saveDB();salaSincronizar();
   return true;
 }
+/* quem compartilha escolhe o nome da sala; todos veem esse mesmo nome */
+function salaPedirNome(){
+  openModal({title:'Nome da sala',msg:'Este nome aparece igual para todos que entrarem na sala.',value:cur().name,ok:'Criar sala',
+    onOk:name=>{
+      if(!name.trim())return;
+      cur().name=name.trim().slice(0,80);renderWs();
+      if(!salaCriar())return;
+      $('#salap').hidden=false;paintSala();
+    }});
+}
 function setSalaStatus(){
   const b=$('#bShare');if(!b)return;
   const w=cur(),on=!!(w&&w.room);
@@ -2254,7 +2417,8 @@ function paintSala(){
   const aviso=/^https?:$/.test(location.protocol)?'':'<p class="un">Você está com o MADB aberto como arquivo local. O link usa o endereço publicado, para abrir em qualquer navegador.</p>';
   const estado=salaAtiva()?'● conectado':'○ reconectando…';
   const peers=Object.values(SALA.peers).map(x=>`<span class="pchip" style="border-color:${x.color}">${esc(x.name)}</span>`).join('')||'<span class="un">Só você por enquanto</span>';
-  p.innerHTML=`<div class="uh">Sala · ${estado}</div>
+  p.innerHTML=`<div class="uh">Sala “${esc(w.name)}” · ${estado}</div>
+    <p class="un">O nome é o mesmo para todos. Para trocar, use Renomear na arquitetura.</p>
     <label class="ul">Link para o colega<input type="text" id="salaLink" readonly value="${esc(link)}"></label>
     ${aviso}
     <div class="pr2"><button class="sm primary" data-s="copiar">Copiar link</button></div>
@@ -2265,12 +2429,12 @@ function paintSala(){
 $('#bShare').onclick=e=>{
   e.stopPropagation();
   const p=$('#salap');
-  if(!cur().room){if(!salaCriar())return;p.hidden=false;paintSala();return}
+  if(!cur().room){salaPedirNome();return}
   p.hidden=!p.hidden;if(!p.hidden)paintSala();
 };
 $('#salap').addEventListener('click',e=>{
   const a=e.target.dataset.s;if(!a)return;
-  if(a==='criar'){salaCriar();paintSala()}
+  if(a==='criar'){$('#salap').hidden=true;salaPedirNome()}
   else if(a==='sair'){cur().room=null;saveDB();loadLink();$('#salap').hidden=true}
   else if(a==='copiar'){
     const t=$('#salaLink');
@@ -2473,7 +2637,7 @@ $('#bWsNew').onclick=()=>openModal({
   onOk:(name,ini)=>{saveDB();const w=newWs(name,ini==='exemplo'?sample():MADB.emptyModel());switchTo(w.id)}
 });
 $('#bWsRen').onclick=()=>openModal({title:'Renomear arquitetura',value:cur().name,ok:'Salvar',
-  onOk:name=>{if(name.trim()){cur().name=name.trim();renderWs();renderOut(true)}}});
+  onOk:name=>{if(name.trim()){cur().name=name.trim().slice(0,80);renderWs();renderOut(true);salaEnviar()}}});
 $('#bWsDup').onclick=()=>{
   saveDB();
   const w=newWs(cur().name+' (cópia)',MADB.normalize(MADB.clone(MADB.serialize(S))).model);
@@ -2507,7 +2671,7 @@ function renderStatus(){
   const o=w.origin||{text:'edição local',at:Date.now()};
   const dirty=isDirty();
   const o2=cur().origin||{text:'edição local',at:Date.now()};
-  const warn=(w.link&&!link)?'Vincule o arquivo de novo':(link&&permLost)?'Clique em Recarregar: o navegador pediu nova permissão':dirty?'Alterações não gravadas':'';
+  const warn=(w.link&&!link)?'Vincule o arquivo de novo':(link&&permLost)?'Clique em Atualizar do arquivo (guia Arquivo): o navegador pediu nova permissão':dirty?'Alterações não salvas no arquivo':'';
   $('#origin').innerHTML=warn?`<span class="warnt">● ${esc(warn)}</span>`:'<span class="okt">● Salvo</span>';
   $('#origin').dataset.tip=`${o2.text} · ${hhmm(o2.at)}`+(w.link?` · arquivo: ${w.link.name}`:'');
 
@@ -2516,6 +2680,8 @@ function renderStatus(){
   $('#bSave').hidden=!link;
   $('#autoW').hidden=!link;
   $('#optAuto').checked=!!w.auto;
+  $('#autoTxt').textContent=w.auto?'ligado':'desligado';
+  $('#arqHint').hidden=!!link;
 }
 /* IndexedDB guarda o "handle" do arquivo (localStorage não consegue) */
 function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('madb',1);r.onupgradeneeded=()=>r.result.createObjectStore('h');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
