@@ -1103,7 +1103,7 @@ $('#pop').addEventListener('click',e=>{
   else if(f==='enum'){enumModal('Novo enum para esta coluna',(n,vals)=>{S.enums.push({id:MADB.newId(S,'enum'),schema:'public',name:n,values:vals});c.type=n;renderAll()})}
   else if(f==='del'){confirmDel(`a coluna "${c.name}"`,()=>{t.cols=t.cols.filter(x=>x.id!==c.id);prune();closePop();renderAll()})}
 });
-document.addEventListener('pointerdown',e=>{if(!$('#pop').hidden&&!e.target.closest('#pop,[data-a]'))closePop()});
+document.addEventListener('pointerdown',e=>{if(!$('#pop').hidden&&!e.target.closest('#pop,[data-a],.tpb,#modal'))closePop()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePop()});
 
 /* ---------- relação (clique na linha entre tabelas) ---------- */
