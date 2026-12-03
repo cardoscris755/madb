@@ -591,6 +591,13 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Delete'||e.key==='Backspace')&&!mod&&selSh){e.preventDefault();excluirForma(selSh);return}
   if((e.key==='Delete'||e.key==='Backspace')&&!mod&&sel!==null&&sel!==MODEL&&tOf(sel)){
     e.preventDefault();
+    /* colunas marcadas com Ctrl+clique: exclui só elas, não a tabela */
+    const tb=tOf(sel),marcadas=colSelTid===sel?tb.cols.filter(c=>colSel.has(c.id)):[];
+    if(marcadas.length){
+      const rot=marcadas.length===1?'a coluna "'+marcadas[0].name+'" da tabela "'+tb.name+'"':'as '+marcadas.length+' colunas selecionadas da tabela "'+tb.name+'" ('+marcadas.map(c=>c.name).join(', ')+')';
+      confirmDel(rot,()=>{tb.cols=tb.cols.filter(c=>!marcadas.includes(c));colSel.clear();prune();closePop();renderAll()});
+      return;
+    }
     confirmDel(delLabel('delT'),()=>act('delT'));
     return;
   }
