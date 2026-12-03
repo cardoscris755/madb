@@ -226,7 +226,7 @@
         return en.schema === 'public' ? en.name : en.schema + '.' + en.name;
       }
       if (Object.prototype.hasOwnProperty.call(MYSQL_TYPES, low)) {
-        if (!mysqlSeen[low]) N(p + '.type', 'Tipo "' + raw + '" (MySQL) foi trocado por "' + MYSQL_TYPES[low] + '" (PostgreSQL). Vale para todas as colunas desse tipo.');
+        if (!mysqlSeen[low] && MYSQL_TYPES[low] !== low) N(p + '.type', 'Tipo "' + raw + '" (MySQL) foi trocado por "' + MYSQL_TYPES[low] + '" (PostgreSQL). Vale para todas as colunas desse tipo.');
         mysqlSeen[low] = 1;
         return MYSQL_TYPES[low];
       }

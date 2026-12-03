@@ -2554,7 +2554,12 @@ function genSQL(){
   return MADB.toSQL(S,{fkIndexes:$('#optIdx').checked,indexNaming:naming(),header:'Gerado por MADB'+(cur()?' · arquitetura: '+cur().name.replace(/[\r\n]+/g,' '):'')});
 }
 const genMMD=()=>MADB.toMermaid(S);
-const genJSON=()=>MADB.exportJSON(S);
+/* o JSON leva também a vista (zoom e posição da tela), para reabrir exatamente como estava */
+const genJSON=()=>{const o=MADB.serialize(S);o.view={zoom:+zoom.toFixed(3),panX:Math.round(panX),panY:Math.round(panY)};return JSON.stringify(o,null,2)};
+function vistaDoTexto(text){
+  try{const v=JSON.parse(text).view;if(v&&isFinite(+v.zoom)&&+v.zoom>0&&isFinite(+v.panX)&&isFinite(+v.panY))return {zoom:+v.zoom,panX:+v.panX,panY:+v.panY}}catch(e){}
+  return null;
+}
 const gen=()=>tab==='sql'?genSQL():tab==='mmd'?genMMD():tab==='mig'?genMig():genJSON();
 
 function renderOut(skipDiagram){
@@ -2625,8 +2630,10 @@ function importText(text,origem,after){
     if(mode==='novo'){saveDB();const w=newWs(origem.replace(/\.json$/i,''),r.model);DB.active=w.id;S=w.model;loadLink();}
     else{S=r.model;cur().model=S}
     sel=null;needFit=true;
+    const vista=vistaDoTexto(text);
+    if(vista){zoom=vista.zoom;panX=vista.panX;panY=vista.panY;needFit=false}
     markSynced(null,'importado de '+origem);
-    renderWs();renderAll();if(after)after(r);
+    renderWs();renderAll();if(vista)applyView();if(after)after(r);
   };
   if(!S.tables.length&&!S.enums.length&&!S.functions.length)go('substituir');
   else openModal({title:'Importar na arquitetura atual?',input:false,ok:'Importar',
