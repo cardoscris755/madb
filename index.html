@@ -102,7 +102,11 @@ textarea.code{flex:1;width:100%;border:none;border-radius:0;background:var(--cod
 .mact{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 @media (max-width:900px){
   .ws{border-left:none;padding-left:0;margin-left:0}
-  main{grid-template-columns:1fr;grid-template-rows:auto 1fr;overflow:auto}
+  /* uma linha só, ocupando toda a altura: com "auto 1fr" o diagrama caía na linha "auto" e ficava com um pedaço da tela */
+  main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden}
+  .rstatus{padding-right:2px}
+  .grp{gap:8px;padding:6px 8px 4px}
+  .gbtns{padding-right:8px}
   aside{top:auto;left:0;right:0;bottom:0;width:auto;max-width:none;max-height:46vh;border-left:none;border-top:1px solid var(--line);transform:translateY(104%);box-shadow:0 -10px 28px rgba(0,0,0,.35)}
   main.open aside{transform:none}
   .out{height:260px}
@@ -299,7 +303,7 @@ button:active:not(:disabled){transform:scale(.97)}
 .ribbon-wrap.collapsed .rtabs{border-bottom:1px solid var(--line)}
 .rt{background:none;border:1px solid transparent;border-bottom:none;border-radius:6px 6px 0 0;padding:5px 14px;color:var(--muted);cursor:pointer;font-size:13px}
 .rt.on{background:var(--panel);color:var(--text);border-color:var(--line);margin-bottom:-1px}
-.ribbon{background:var(--panel);border-bottom:1px solid var(--line);min-height:62px}
+.ribbon{background:var(--panel);border-bottom:1px solid var(--line);min-height:62px;display:flex;flex-wrap:wrap;align-items:stretch}
 .grp{display:none;align-items:stretch;gap:12px;padding:6px 10px 4px;flex-wrap:wrap}
 .grp.on{display:flex;animation:mdb-fade .15s ease-out}
 .gbtns{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:2px 6px 0;border-right:1px solid var(--line);padding-right:12px}
