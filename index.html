@@ -878,10 +878,11 @@ $('#bAddT').onclick=()=>{
       const nome=String(name||'').trim().replace(/\s+/g,'_')||'tabela_'+n;
       const sc=($('#mSchema')||{}).value||'public';
       histBefore(null);
-      const t=mkTable(nome,40+(n%4)*260,40+Math.floor(n/4)*220);
+      const vg=vagaNaVista(HH+RH+12);
+      const t=mkTable(nome,vg.x,vg.y);
       if(sc!=='public'){t.schema=sc;ensureSchema(sc)}
       mkCol(t,'id','bigint',{pk:true,nn:true,identity:'ALWAYS'});
-      sel=t.id;renderAll();
+      sel=t.id;renderAll();revelar(t);
     }});
 };
 
@@ -1297,6 +1298,32 @@ function acharVaga(src,h){
   }
   return {x:src.x+gx,y:src.y};
 }
+/* área do diagrama que está na tela agora (em coordenadas do diagrama) */
+function vistaAtual(){
+  const cv=$('#canvas'),cw=cv.clientWidth||1200,ch=cv.clientHeight||700;
+  return {x:-panX/zoom,y:-panY/zoom,w:cw/zoom,h:ch/zoom,cw:cw,ch:ch};
+}
+/* vaga livre no meio do que está sendo visto; se o meio estiver ocupado, a mais próxima dele */
+function vagaNaVista(h){
+  const v=vistaAtual();
+  const base={x:Math.round(v.x+v.w/2-W/2),y:Math.round(v.y+v.h/2-Math.min(h,v.h*0.8)/2)};
+  const ocupado=S.tables.some(o=>o.x!=null&&o.y!=null&&base.x<o.x+W+30&&base.x+W+30>o.x&&base.y<o.y+tH(o)+30&&base.y+h+30>o.y);
+  return ocupado?acharVaga(base,h):base;
+}
+/* destaca a tabela (ou a coluna) e, se ela estiver fora da tela, move a tela o mínimo para mostrá-la */
+function revelar(t,cid){
+  if(!t||t.x==null)return;
+  HL={tid:t.id,cid:cid||null,until:Date.now()+3200};
+  clearTimeout(HL_T);HL_T=setTimeout(()=>{HL=null;document.querySelectorAll('.gshl').forEach(x=>x.remove())},3200);
+  const v=vistaAtual(),m=24;
+  const i=cid?t.cols.findIndex(c=>c.id===cid):-1;
+  const top=i>=0?t.y+HH+i*RH:t.y,alt=i>=0?RH:tH(t);
+  if(t.x*zoom+panX<m)panX=m-t.x*zoom;
+  else if((t.x+W)*zoom+panX>v.cw-m)panX=v.cw-m-(t.x+W)*zoom;
+  if(top*zoom+panY<m)panY=m-top*zoom;
+  else if((top+alt)*zoom+panY>v.ch-m){const py=v.ch-m-(top+alt)*zoom;panY=top*zoom+py<m?m-top*zoom:py}
+  renderDiagram();applyView();
+}
 /* colagem vinda da área de transferência: pede confirmação quando a tabela veio de outra arquitetura */
 function colarDeClipboard(obj){
   CLIP=obj;
@@ -1367,10 +1394,14 @@ function colarTabela(){
   if(src.partitions){t.partitions=[];src.partitions.forEach(p=>{const o=cloneJ(p);o.id=MADB.newId(S,'partition',t);o.name=p.name+'_copia';t.partitions.push(o)})}
   /* tabela de outra arquitetura: o id pode existir aqui com outro significado, então não usa a posição dela */
   const deOutra=!src.origem||src.origem.wsId!==DB.active;
-  const orig=deOutra?{x:0,y:0}:(tOf(src.id)||src);
-  const vaga=acharVaga(orig.x!=null?orig:{x:0,y:0},tH(t));
+  const orig=deOutra?null:tOf(src.id);
+  /* cola ao lado da original só se ela estiver na tela; senão, no meio do que está sendo visto */
+  const v=vistaAtual(),h=tH(t);
+  const naTela=o=>o&&o.x!=null&&o.x+W>v.x&&o.x<v.x+v.w&&o.y+tH(o)>v.y&&o.y<v.y+v.h;
+  let vaga=naTela(orig)?acharVaga(orig,h):null;
+  if(!vaga||vaga.x+W<v.x||vaga.x>v.x+v.w||vaga.y+Math.min(h,60)<v.y||vaga.y>v.y+v.h)vaga=vagaNaVista(h);
   t.x=vaga.x;t.y=vaga.y;
-  sel=t.id;closePop();renderAll();
+  sel=t.id;closePop();renderAll();revelar(t);
   setNotice('Tabela colada: '+nm+(avisos.length?' · '+avisos.join('; '):' (posicione onde quiser)'));renderOut(true);
 }
 
@@ -1434,7 +1465,7 @@ function colarColunas(obj,t){
   });
   colSel.clear();
   sel=t.id;
-  renderAll();
+  renderAll();revelar(t,t.cols[t.cols.length-obj.cols.length].id);
   setNotice(obj.cols.length+' coluna(s) colada(s) em "'+t.name+'"'+(avisos.length?' · '+avisos.join('; '):''));
   renderOut(true);
 }
