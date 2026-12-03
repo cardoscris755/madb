@@ -666,6 +666,7 @@ function colHTML(t,c){
       <label><input type="checkbox" data-f="nn" ${c.nn||c.pk?'checked':''} ${c.pk?'disabled':''}>NOT NULL</label>
       <label><input type="checkbox" data-f="uq" ${c.uq?'checked':''}>UNIQUE</label>
       <input class="df" type="text" data-f="def" value="${esc(c.def)}" placeholder="DEFAULT">
+      ${enumDe(c.type)?'<button class="sm" data-ev="1" title="Alterar os valores do enum desta coluna">◆ Valores do enum</button>':''}
     </div>
     <div class="l3"><input type="search" data-fx="fkp" placeholder="Buscar chave estrangeira…" class="fxf fkbusca" autocomplete="off"><select data-f="ref">${refOptions(t,c)}</select>
       ${c.ref?`<select data-f="del" title="ON DELETE">${optList(DEL,c.del)}</select>`:''}</div>
@@ -1078,7 +1079,7 @@ function openPop(t,c,anchor){
       <label><input type="checkbox" data-pp="nn" ${c.nn||c.pk?'checked':''} ${c.pk?'disabled':''}>NOT NULL</label>
       <label><input type="checkbox" data-pp="uq" ${c.uq?'checked':''}>UNIQUE</label></div>
     <div class="pr2"><span class="muted">${esc(t.name)}.${esc(c.name)}</span><span class="spacer"></span>
-      <button class="sm" data-pp="enum" data-tip="Criar um enum e usar como tipo desta coluna">+ enum</button><button class="sm danger" data-pp="del">Remover</button><button class="sm" data-pp="close">Fechar</button></div>`;
+      ${enumDe(c.type)?'<button class="sm" data-pp="enumvals" data-tip="Alterar os valores do enum desta coluna">◆ Valores</button>':''}<button class="sm" data-pp="enum" data-tip="Criar um enum e usar como tipo desta coluna">+ enum</button><button class="sm danger" data-pp="del">Remover</button><button class="sm" data-pp="close">Fechar</button></div>`;
   p.hidden=false;
   const a=anchor||document.querySelector(`#svg [data-a="pickCol"][data-cid="${c.id}"]`)||$('#svg');
   const r=a.getBoundingClientRect();
@@ -1100,6 +1101,7 @@ $('#pop').addEventListener('change',e=>{
 $('#pop').addEventListener('click',e=>{
   const f=e.target.dataset.pp,{t,c}=popCol();if(!c||!f)return;
   if(f==='close')closePop();
+  else if(f==='enumvals'){editarValoresEnum(enumDe(c.type),()=>{const x=popCol();if(x.t&&x.c)openPop(x.t,x.c)})}
   else if(f==='enum'){enumModal('Novo enum para esta coluna',(n,vals)=>{S.enums.push({id:MADB.newId(S,'enum'),schema:'public',name:n,values:vals});c.type=n;renderAll()})}
   else if(f==='del'){confirmDel(`a coluna "${c.name}"`,()=>{t.cols=t.cols.filter(x=>x.id!==c.id);prune();closePop();renderAll()})}
 });
@@ -1180,6 +1182,33 @@ function quick(q,t){
   const els=document.querySelectorAll('#editor '+sec),el=els[els.length-1],asd=$('aside');
   if(el&&asd)asd.scrollTop=Math.max(0,el.offsetTop-90);
 }
+/* enum usado por um tipo de coluna (aceita "nome", "schema.nome" e arrays) */
+function enumDe(tipo){
+  const n=String(tipo||'').replace(/(\[\])+$/,'').trim();if(!n)return null;
+  return S.enums.find(x=>x.name===n||(x.schema||'public')+'.'+x.name===n)||null;
+}
+/* alterar os valores de um enum: um valor por linha */
+function editarValoresEnum(en,depois){
+  if(!en)return;
+  const usos=S.tables.reduce((k,t)=>k+t.cols.filter(c=>enumDe(c.type)===en).length,0);
+  openModal({title:'Valores do enum "'+en.name+'"',input:false,ok:'Salvar',
+    msg:'Um valor por linha. A mudança vale para as '+usos+' coluna(s) que usam este enum.',
+    extra:'<textarea id="mEnumVals" rows="'+Math.min(14,Math.max(5,en.values.length+2))+'" style="width:100%;box-sizing:border-box;font-family:ui-monospace,Menlo,Consolas,monospace" spellcheck="false">'+esc(en.values.join('\n'))+'</textarea>',
+    onOk:()=>{
+      const vals=[...new Set(($('#mEnumVals')||{value:''}).value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean))];
+      if(!vals.length){setNotice('O enum precisa de pelo menos um valor. Nada foi alterado.');renderOut(true);return}
+      const fora=en.values.filter(v=>!vals.includes(v));
+      histBefore(null);en.values=vals;renderAll();
+      setNotice('Enum "'+en.name+'": '+vals.length+' valor(es).'+(fora.length?' Removidos: '+fora.join(', ')+'. Confira os DEFAULT que usavam esses valores.':''));
+      renderOut(true);if(depois)depois();
+    }});
+  const ta=$('#mEnumVals');if(ta)ta.focus();
+}
+$('#editor').addEventListener('click',e=>{
+  const b=e.target.closest('[data-ev]');if(!b)return;
+  const t=tOf(sel),c=t&&cOf(t,b.closest('.col').dataset.cid);
+  if(c)editarValoresEnum(enumDe(c.type));
+});
 $('#bEnum').onclick=()=>enumModal('Novo enum',(n,vals)=>{S.enums.push({id:MADB.newId(S,'enum'),schema:'public',name:n,values:vals});sel=MODEL;renderAll()});
 
 /* barra de avisos: copiar, baixar .txt, fechar */
