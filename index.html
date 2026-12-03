@@ -780,7 +780,13 @@ function modelInput(el,f){
   if(k==='sch'){const s=S.schemas[+sub.dataset.i];if(!s)return;
     if(f==='sname')s.name=el.value;else if(f==='scomment'){if(el.value)s.comment=el.value;else delete s.comment}}
   else if(k==='enum'){const o=S.enums.find(x=>x.id===sub.dataset.id);if(!o)return;
-    if(f==='schema')o.schema=el.value.trim()||'public';else if(f==='ename')o.name=el.value;
+    if(f==='schema'||f==='ename'){
+      /* as colunas que usam o enum acompanham a troca de nome ou de schema */
+      const antes=[enumRef(o),(o.schema||'public')+'.'+o.name];
+      if(f==='schema')o.schema=el.value.trim()||'public';else o.name=el.value;
+      const novo=enumRef(o);
+      if(o.name)S.tables.forEach(t=>t.cols.forEach(c=>{antes.forEach(a=>{if(a&&c.type===a)c.type=novo;else if(a&&c.type===a+'[]')c.type=novo+'[]'})}));
+    }
     else if(f==='evalues')o.values=el.value.split('\n').map(x=>x.trim()).filter(Boolean);
     else if(f==='ecomment'){if(el.value)o.comment=el.value;else delete o.comment}}
   else if(k==='fn'){const o=S.functions.find(x=>x.id===sub.dataset.id);if(!o)return;
@@ -2215,9 +2221,11 @@ function tpLista(){
   const grupos=PG_TIPOS.map(g=>[g[0],g[1]]);
   const en=S.enums.map(e=>e.schema==='public'?e.name:e.schema+'.'+e.name);
   if(en.length)grupos.push(['Enums do modelo',en]);
+  /* o nome do grupo só vale na busca quando nenhum tipo casa pelo próprio nome */
+  const porNome=!!ql&&grupos.some(g=>g[1].some(x=>x.toLowerCase().includes(ql)));
   const itens=[];let html='';
   grupos.forEach(([n,l])=>{
-    const f=l.filter(x=>!ql||x.toLowerCase().includes(ql)||n.toLowerCase().includes(ql));
+    const f=l.filter(x=>!ql||x.toLowerCase().includes(ql)||(!porNome&&n.toLowerCase().includes(ql)));
     if(!f.length)return;
     html+='<div class="tpg">'+esc(n)+'</div>';
     f.forEach(x=>{html+='<div class="fkpi tpi'+(x===TP.input.value?' cur':'')+'" data-i="'+itens.length+'">'+esc(x)+'</div>';itens.push(x)});
@@ -2232,7 +2240,14 @@ function tpEscolher(i){
   const v=TP&&TP.itens[i];if(v==null)return;
   const inp=TP.input;tpFechar();
   inp.value=v;inp.dispatchEvent(new Event('input',{bubbles:true}));
+  ajustarIdentity();
 }
+/* identity só existe em coluna inteira: trocou o tipo para outro, o identity sai */
+function ajustarIdentity(){
+  const m=MADB.repair(S,{identity:true}).filter(x=>/identity removido/.test(x));
+  if(m.length){renderAll();setNotice(m.join('; ')+'.');renderOut(true)}
+}
+document.addEventListener('change',e=>{const t=e.target;if(t&&t.matches&&t.matches('input[data-tp]'))ajustarIdentity()});
 function tpAbrir(input){
   tpFechar();
   const box=document.createElement('div');box.className='tpb';
@@ -2574,6 +2589,7 @@ function vistaDoTexto(text){
 const gen=()=>tab==='sql'?genSQL():tab==='mmd'?genMMD():tab==='mig'?genMig():genJSON();
 
 function renderOut(skipDiagram){
+  MADB.repair(S);
   if(!skipDiagram)renderDiagram();
   const ta=$('#code');
   if(document.activeElement!==ta||tab!=='json')ta.value=gen();

@@ -489,6 +489,7 @@
     list.forEach(function (t) { delete t._raw; delete t._i; model.tables.push(t); });
     autoLayout(model, false);
     if (legacy) N('(raiz)', 'Formato antigo detectado (ids ou referências por nome). O modelo foi convertido para o formato v2.');
+    repair(model).forEach(function (m) { N('(modelo)', 'Ajuste automático: ' + m + '.'); });
     return { model: model, errors: errors, warnings: warnings, notes: notes, legacy: legacy };
   }
 
@@ -506,6 +507,33 @@
   }
 
   /* ---------------- serialização canônica ---------------- */
+  /* Conserta incoerências que deixariam o JSON ou o SQL errados. Devolve a lista do que mudou.
+     - tipo de coluna que cita um enum sem o schema, quando o enum não está no public;
+     - lista de schemas sem os schemas usados por tabelas, enums e funções;
+     - (opts.identity) identity em coluna cujo tipo não é inteiro. */
+  function repair(model, opts) {
+    var msgs = [], enums = model.enums || [];
+    (model.tables || []).forEach(function (t) {
+      (t.cols || []).forEach(function (c) {
+        var ty = String(c.type == null ? '' : c.type), arr = (ty.match(/(\[\])+$/) || [''])[0], base = ty.slice(0, ty.length - arr.length).trim();
+        if (base && base.indexOf('.') < 0 && !enums.some(function (e) { return (e.schema || 'public') === 'public' && e.name === base; })) {
+          var cand = enums.filter(function (e) { return e.name === base && (e.schema || 'public') !== 'public'; });
+          if (cand.length === 1) { c.type = cand[0].schema + '.' + base + arr; msgs.push(t.name + '.' + c.name + ': tipo "' + ty + '" passou a "' + c.type + '" (o enum está no schema ' + cand[0].schema + ')'); }
+        }
+        if (opts && opts.identity && c.identity && INT_TYPES.indexOf(baseType(c.type)) < 0) {
+          delete c.identity; msgs.push(t.name + '.' + c.name + ': identity removido, porque o tipo "' + c.type + '" não é inteiro');
+        }
+      });
+    });
+    var tem = {}; (model.schemas || []).forEach(function (x) { tem[x.name] = 1; });
+    var falta = [];
+    function usa(n) { n = n || 'public'; if (n !== 'public' && !tem[n]) { tem[n] = 1; falta.push(n); } }
+    (model.tables || []).forEach(function (t) { usa(t.schema); });
+    enums.forEach(function (e) { usa(e.schema); });
+    (model.functions || []).forEach(function (x) { usa(x.schema); });
+    if (falta.length) { model.schemas = (model.schemas || []).concat(falta.map(function (n) { return { name: n }; })); msgs.push('schemas acrescentados à lista: ' + falta.join(', ')); }
+    return msgs;
+  }
   function serialize(model) {
     var o = { version: FORMAT_VERSION };
     if (model.options && Object.keys(model.options).length) o.options = clone(model.options);
@@ -514,6 +542,7 @@
     if (model.functions && model.functions.length) o.functions = clone(model.functions);
     if (model.layouts && model.layouts.length) o.layouts = clone(model.layouts);
     if (model.shapes && model.shapes.length) o.shapes = clone(model.shapes);
+    o.enums = o.enums || [];
     o.tables = model.tables.map(function (t) {
       var r = { id: t.id, name: t.name, schema: t.schema, x: t.x, y: t.y };
       if (t.comment) r.comment = t.comment;
@@ -531,7 +560,17 @@
       if (t.partitions && t.partitions.length) r.partitions = clone(t.partitions);
       return r;
     });
-    return o;
+    /* o que sai precisa abrir de novo sem erro e gerar SQL certo */
+    var saida = { version: o.version };
+    if (o.options) saida.options = o.options;
+    repair(o, { identity: true });
+    if (o.schemas && o.schemas.length) saida.schemas = o.schemas;
+    if (o.enums.length) saida.enums = o.enums;
+    if (o.functions) saida.functions = o.functions;
+    if (o.layouts) saida.layouts = o.layouts;
+    if (o.shapes) saida.shapes = o.shapes;
+    saida.tables = o.tables;
+    return saida;
   }
   function exportJSON(model) { return JSON.stringify(serialize(model), null, 2); }
 
@@ -1311,7 +1350,7 @@
   return {
     FORMAT_VERSION: FORMAT_VERSION, DEL_ACTIONS: DEL_ACTIONS, TRIGGER_EVENTS: TRIGGER_EVENTS, TRIGGER_TIMING: TRIGGER_TIMING, PARTITION_METHODS: PARTITION_METHODS,
     parseJSON: parseJSON, normalize: normalize, validate: validate, load: load, loadObject: loadObject,
-    serialize: serialize, exportJSON: exportJSON, toSQL: toSQL, toMermaid: toMermaid, autoLayout: autoLayout, tableHeight: tableHeight,
+    serialize: serialize, repair: repair, exportJSON: exportJSON, toSQL: toSQL, toMermaid: toMermaid, autoLayout: autoLayout, tableHeight: tableHeight,
     newId: newId, findTable: findTable, findCol: findCol, tableById: tableById, colById: colById, fkList: fkList, summary: summary, emptyModel: emptyModel,
     fromDDL: fromDDL, looksLikeDDL: looksLikeDDL, diffModels: diffModels, resumoDiff: resumoDiff, migrationSQL: migrationSQL, dicionarioHTML: dicionarioHTML,
     stableStringify: stableStringify, clone: clone, baseType: baseType, q: q, qn: qn, tname: tname, hasUniqueOn: hasUniqueOn, prune: prune
