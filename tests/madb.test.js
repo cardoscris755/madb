@@ -104,11 +104,13 @@ test('SQL: opção de índices nas FKs e convenção de nomes ix_', () => {
   assert.match(M.toSQL(m, { fkIndexes: true, indexNaming: 'idx' }), /CREATE INDEX idx_pedidos_cliente_id/);
 });
 
-test('validação: FK composta para colunas sem PK/UNIQUE é erro', () => {
+test('validação: FK composta para colunas sem PK/UNIQUE é aviso (não impede abrir modelo legado)', () => {
   const obj = JSON.parse(ex('valido-completo.json'));
   obj.tables[1].constraints = obj.tables[1].constraints.filter((k) => k.kind !== 'unique');
   const r = M.loadObject(obj);
-  assert.ok(r.errors.some((e) => /não é PRIMARY KEY nem UNIQUE|não é PRIMARY KEY/.test(e.message) || /esse conjunto não é PRIMARY KEY nem UNIQUE/.test(e.message)));
+  assert.ok(r.warnings.some((e) => /não é PRIMARY KEY nem UNIQUE|não é PRIMARY KEY/.test(e.message)));
+  assert.ok(!r.errors.some((e) => /PRIMARY KEY nem UNIQUE/.test(e.message)));
+  assert.ok(r.model, 'o modelo abre mesmo com o aviso');
 });
 
 test('validação: identity em tipo não inteiro, gerada com default e partição sem PK', () => {
