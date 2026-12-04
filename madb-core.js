@@ -644,7 +644,7 @@
         if (kk.kind === 'fk') {
           var rt = tableById(model, kk.ref.t);
           if (rt) {
-            if (!hasUniqueOn(rt, kk.ref.cols)) E(pk2, 'a FK "' + (kk.name || '(sem nome)') + '" de "' + tname(t) + '" referencia (' + kk.ref.cols.map(function (id) { return colById(rt, id).name; }).join(', ') + ') em "' + tname(rt) + '", mas esse conjunto não é PRIMARY KEY nem UNIQUE; o PostgreSQL vai recusar.');
+            if (!hasUniqueOn(rt, kk.ref.cols)) W(pk2, 'a FK "' + (kk.name || '(sem nome)') + '" de "' + tname(t) + '" referencia (' + kk.ref.cols.map(function (id) { return colById(rt, id).name; }).join(', ') + ') em "' + tname(rt) + '", mas esse conjunto não é PRIMARY KEY nem UNIQUE; o PostgreSQL vai recusar.');
             kk.cols.forEach(function (id, n) {
               var a = colById(t, id), b = colById(rt, kk.ref.cols[n]);
               if (a && b && baseType(a.type) !== baseType(b.type)) W(pk2, 'FK composta ' + tname(t) + '.' + a.name + ' (' + a.type + ') difere do tipo de ' + tname(rt) + '.' + b.name + ' (' + b.type + ').');
@@ -657,7 +657,7 @@
         if (!c.ref) return;
         var rt = tableById(model, c.ref.t), rc = colById(rt, c.ref.c); if (!rt || !rc) return;
         var pc = p + '.cols[' + ci + '].ref';
-        if (!hasUniqueOn(rt, [rc.id])) E(pc, 'a FK ' + tname(t) + '.' + c.name + ' aponta para ' + tname(rt) + '.' + rc.name + ', que não é PRIMARY KEY nem UNIQUE; o PostgreSQL vai recusar.');
+        if (!hasUniqueOn(rt, [rc.id])) W(pc, 'a FK ' + tname(t) + '.' + c.name + ' aponta para ' + tname(rt) + '.' + rc.name + ', que não é PRIMARY KEY nem UNIQUE; o PostgreSQL vai recusar este SQL (comum em banco legado MySQL).');
         if (baseType(rc.type) !== baseType(c.type)) W(pc, 'FK ' + tname(t) + '.' + c.name + ' (' + c.type + ') difere do tipo de ' + tname(rt) + '.' + rc.name + ' (' + rc.type + ').');
       });
       /* índices */
@@ -1034,7 +1034,176 @@
     return warn('restrição não suportada: ' + item.slice(0, 90));
   }
 
+  /* ---------------- MySQL -> DDL que o leitor entende ----------------
+     Dump do MySQL/MariaDB (mysqldump, phpMyAdmin, Workbench) é reescrito como DDL de PostgreSQL
+     antes de passar pelo leitor: crases, tipos, AUTO_INCREMENT, KEY/UNIQUE KEY, COMMENT, opções da tabela. */
+  function looksLikeMySQL(text) {
+    var s = String(text);
+    return /`/.test(s) || /\bENGINE\s*=\s*\w+/i.test(s) || /\bAUTO_INCREMENT\b/i.test(s) || /\bUNSIGNED\b/i.test(s);
+  }
+  /* separa os comandos respeitando textos ('..' com \' e ''), crases e comentários (--, #, / * * /) */
+  function mySplit(text) {
+    var s = String(text), out = [], cur = '', i = 0, n = s.length;
+    while (i < n) {
+      var ch = s[i], nx = s[i + 1];
+      if (ch === '-' && nx === '-' && (i + 2 >= n || /\s/.test(s[i + 2]))) { while (i < n && s[i] !== '\n') i++; continue; }
+      if (ch === '#') { while (i < n && s[i] !== '\n') i++; continue; }
+      if (ch === '/' && nx === '*') { var e = s.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; cur += ' '; continue; }
+      if (ch === "'" || ch === '"') {
+        /* texto: vira literal no padrão do PostgreSQL */
+        var q = ch, v = ''; i++;
+        while (i < n) {
+          if (s[i] === '\\' && i + 1 < n) { var c2 = s[i + 1]; v += c2 === 'n' ? '\n' : c2 === 't' ? '\t' : c2 === 'r' ? '\r' : c2 === '0' ? '' : c2; i += 2; continue; }
+          if (s[i] === q) { if (s[i + 1] === q) { v += q; i += 2; continue; } i++; break; }
+          v += s[i]; i++;
+        }
+        cur += "'" + v.replace(/'/g, "''") + "'"; continue;
+      }
+      if (ch === '`') {
+        var id = ''; i++;
+        while (i < n) { if (s[i] === '`') { if (s[i + 1] === '`') { id += '`'; i += 2; continue; } i++; break; } id += s[i]; i++; }
+        cur += '"' + id.replace(/"/g, '""') + '"'; continue;
+      }
+      if (ch === ';') { if (cur.trim()) out.push(cur.trim()); cur = ''; i++; continue; }
+      cur += ch; i++;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+  /* troca os textos por marcadores, para as expressões regulares não olharem dentro deles */
+  function myMask(s) {
+    var arr = [];
+    var m = s.replace(/'(?:[^']|'')*'/g, function (x) { arr.push(x); return '\u0001' + (arr.length - 1) + '\u0001'; });
+    return { s: m, arr: arr };
+  }
+  function myUnmask(s, arr) { return s.replace(/\u0001(\d+)\u0001/g, function (_, k) { return arr[+k]; }); }
+  function mySplitTop(s) {
+    var out = [], cur = '', d = 0, inq = false;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s[i];
+      if (ch === '"') inq = !inq;
+      if (!inq) { if (ch === '(') d++; else if (ch === ')') d--; else if (ch === ',' && d === 0) { out.push(cur.trim()); cur = ''; continue; } }
+      cur += ch;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+  function myCols(s) { return s.replace(/("[^"]*"|[A-Za-z_][\w$]*)\s*\(\s*\d+\s*\)/g, '$1'); }
+  var MY_ID = '(?:"(?:[^"]|"")*"|[A-Za-z_][\\w$]*)';
+  function myType(base, args, unsigned) {
+    var b = base.toLowerCase(), a = args ? args.replace(/\s+/g, '') : '';
+    if (b === 'tinyint' && a === '(1)') return 'boolean';
+    if (b === 'bool' || b === 'boolean') return 'boolean';
+    if (b === 'bit') return (!a || a === '(1)') ? 'boolean' : 'bit' + a;
+    if (b === 'tinyint') return 'smallint';
+    if (b === 'smallint') return unsigned ? 'integer' : 'smallint';
+    if (b === 'mediumint') return 'integer';
+    if (b === 'int' || b === 'integer') return unsigned ? 'bigint' : 'integer';
+    if (b === 'bigint') return 'bigint';
+    if (b === 'float') return 'real';
+    if (b === 'double' || b === 'real') return 'double precision';
+    if (b === 'decimal' || b === 'numeric' || b === 'dec' || b === 'fixed') return 'numeric' + a;
+    if (b === 'datetime' || b === 'timestamp') return 'timestamp' + a;
+    if (b === 'year') return 'smallint';
+    if (b === 'tinytext' || b === 'mediumtext' || b === 'longtext' || b === 'text') return 'text';
+    if (b === 'tinyblob' || b === 'blob' || b === 'mediumblob' || b === 'longblob' || b === 'binary' || b === 'varbinary') return 'bytea';
+    if (b === 'set') return 'text';
+    if (b === 'varchar' || b === 'char' || b === 'nvarchar' || b === 'nchar') return (b.charAt(0) === 'n' ? b.slice(1) : b) + a;
+    return null; /* date, time, json, enum(...), geometry...: fica como está */
+  }
+  function mysqlToPg(text) {
+    var stmts = mySplit(text), out = [], identities = [], ign = {}, extra = { fulltext: 0, zeroDate: 0, onUpdate: 0 }, idxSeen = {};
+    function ignore(k) { ign[k] = (ign[k] || 0) + 1; }
+    function idxName(tbl, nm) {
+      var base = nm || '"' + tbl.replace(/"/g, '').replace(/\./g, '_') + '_idx"';
+      var key = base.toLowerCase();
+      if (idxSeen[key]) { base = '"' + (tbl.replace(/"/g, '').replace(/\./g, '_') + '_' + base.replace(/"/g, '')) + '"'; key = base.toLowerCase(); var k = 2; while (idxSeen[key]) { key = base.toLowerCase() + k; k++; } if (k > 2) base = base.slice(0, -1) + (k - 1) + '"'; }
+      idxSeen[key] = 1; return base;
+    }
+    function fkClean(s) { return s.replace(/\s+ON\s+UPDATE\s+(CASCADE|SET\s+NULL|SET\s+DEFAULT|NO\s+ACTION|RESTRICT)/ig, ''); }
+    stmts.forEach(function (raw) {
+      var mk = myMask(raw), s = mk.s, m;
+      if ((m = new RegExp('^CREATE\\s+(?:TEMPORARY\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(' + MY_ID + '(?:\\s*\\.\\s*' + MY_ID + ')?)\\s*\\(', 'i').exec(s))) {
+        var tbl = m[1].replace(/\s+/g, ''), start = m[0].length, d = 1, j = start, inq = false;
+        for (; j < s.length && d > 0; j++) { var ch = s[j]; if (ch === '"') inq = !inq; if (!inq) { if (ch === '(') d++; else if (ch === ')') d--; } }
+        var body = s.slice(start, j - 1), tail = s.slice(j), items = [], after = [];
+        mySplitTop(body).forEach(function (it) {
+          var x;
+          if ((x = /^PRIMARY\s+KEY\s*(?:USING\s+\w+\s*)?\((.*)\)/i.exec(it))) { items.push('PRIMARY KEY (' + myCols(x[1]) + ')'); return; }
+          if ((x = new RegExp('^UNIQUE(?:\\s+(?:KEY|INDEX))?\\s*(' + MY_ID + ')?\\s*(?:USING\\s+\\w+\\s*)?\\((.*)\\)', 'i').exec(it))) { items.push((x[1] ? 'CONSTRAINT ' + x[1] + ' ' : '') + 'UNIQUE (' + myCols(x[2]) + ')'); return; }
+          if (/^(FULLTEXT|SPATIAL)\s+(KEY|INDEX)?/i.test(it)) { extra.fulltext++; return; }
+          if ((x = new RegExp('^(?:KEY|INDEX)\\s*(' + MY_ID + ')?\\s*(?:USING\\s+\\w+\\s*)?\\((.*)\\)', 'i').exec(it))) { after.push('CREATE INDEX ' + idxName(tbl, x[1]) + ' ON ' + tbl + ' (' + myCols(x[2]) + ')'); return; }
+          if (/^(CONSTRAINT\s+\S+\s+)?FOREIGN\s+KEY/i.test(it)) { items.push(fkClean(it.replace(new RegExp('(FOREIGN\\s+KEY)\\s*' + MY_ID + '\\s*\\(', 'i'), '$1 ('))); return; }
+          if (/^(CONSTRAINT\s+\S+\s+)?CHECK\b/i.test(it)) { items.push(it); return; }
+          /* coluna */
+          x = new RegExp('^(' + MY_ID + ')\\s+([A-Za-z]+)(\\s*\\((?:[^()]|\\u0001)*\\))?((?:\\s+(?:UNSIGNED|SIGNED|ZEROFILL))*)(.*)$', 'i').exec(it);
+          if (!x) { items.push(it); return; }
+          var nome = x[1], base = x[2], args = x[3] || '', uns = /UNSIGNED/i.test(x[4] || ''), rest = x[5] || '';
+          var ty = myType(base, args, uns) || (base.toLowerCase() + args);
+          var cm = /\s+COMMENT\s+(\u0001\d+\u0001)/i.exec(rest);
+          if (cm) { after.push('COMMENT ON COLUMN ' + tbl + '.' + nome + ' IS ' + cm[1]); rest = rest.replace(cm[0], ''); }
+          rest = rest.replace(/\s+CHARACTER\s+SET\s+\w+/ig, '').replace(/\s+CHARSET\s+\w+/ig, '').replace(/\s+COLLATE\s+\w+/ig, '');
+          if (/\s+ON\s+UPDATE\s+CURRENT_TIMESTAMP/i.test(rest)) { extra.onUpdate++; rest = rest.replace(/\s+ON\s+UPDATE\s+CURRENT_TIMESTAMP(\s*\(\s*\d*\s*\))?/ig, ''); }
+          rest = rest.replace(/\s+(VISIBLE|INVISIBLE)\b/ig, '').replace(/\s+COLUMN_FORMAT\s+\w+/ig, '').replace(/\s+STORAGE\s+\w+/ig, '');
+          if (/\bAUTO_INCREMENT\b/i.test(rest)) rest = rest.replace(/\s*\bAUTO_INCREMENT\b/ig, /^(smallint|integer|bigint)$/.test(ty) ? ' GENERATED BY DEFAULT AS IDENTITY' : '');
+          var dv = /\s+DEFAULT\s+(b?\u0001(\d+)\u0001|\S+)/i.exec(rest);
+          if (dv) {
+            var lit = dv[2] != null ? mk.arr[+dv[2]].slice(1, -1) : dv[1];
+            if (ty === 'boolean') { if (!/^null$/i.test(lit)) rest = rest.replace(dv[0], ' DEFAULT ' + (/^(1|true)$/i.test(lit) ? 'true' : 'false')); }
+            else if (/^0000-00-00/.test(lit)) { extra.zeroDate++; rest = rest.replace(dv[0], ''); }
+            else if (/^b$/i.test(dv[1].charAt(0)) && dv[2] != null) rest = rest.replace(dv[0], " DEFAULT B'" + lit + "'");
+          }
+          items.push(nome + ' ' + ty + rest);
+        });
+        out.push('CREATE TABLE ' + tbl + ' (\n  ' + items.join(',\n  ') + '\n)');
+        var tc = /\bCOMMENT\s*=?\s*(\u0001\d+\u0001)/i.exec(tail);
+        if (tc) out.push('COMMENT ON TABLE ' + tbl + ' IS ' + tc[1]);
+        after.forEach(function (a) { out.push(a); });
+        out = out.map(function (o) { return o.indexOf('\u0001') >= 0 ? myUnmask(o, mk.arr) : o; });
+        return;
+      }
+      if ((m = new RegExp('^ALTER\\s+TABLE\\s+(' + MY_ID + '(?:\\s*\\.\\s*' + MY_ID + ')?)\\s+(.*)$', 'i').exec(s.replace(/\s+/g, ' ')))) {
+        var t2 = m[1].replace(/\s+/g, ''), res = [];
+        mySplitTop(m[2]).forEach(function (cl) {
+          var y;
+          if ((y = /^ADD\s+PRIMARY\s+KEY\s*(?:USING\s+\w+\s*)?\((.*)\)/i.exec(cl))) res.push('ALTER TABLE ' + t2 + ' ADD PRIMARY KEY (' + myCols(y[1]) + ')');
+          else if ((y = new RegExp('^ADD\\s+UNIQUE(?:\\s+(?:KEY|INDEX))?\\s*(' + MY_ID + ')?\\s*(?:USING\\s+\\w+\\s*)?\\((.*)\\)', 'i').exec(cl))) res.push('ALTER TABLE ' + t2 + ' ADD ' + (y[1] ? 'CONSTRAINT ' + y[1] + ' ' : '') + 'UNIQUE (' + myCols(y[2]) + ')');
+          else if (/^ADD\s+(FULLTEXT|SPATIAL)\b/i.test(cl)) extra.fulltext++;
+          else if ((y = new RegExp('^ADD\\s+(?:KEY|INDEX)\\s*(' + MY_ID + ')?\\s*(?:USING\\s+\\w+\\s*)?\\((.*)\\)', 'i').exec(cl))) res.push('CREATE INDEX ' + idxName(t2, y[1]) + ' ON ' + t2 + ' (' + myCols(y[2]) + ')');
+          else if (/^ADD\s+(CONSTRAINT\s+\S+\s+)?FOREIGN\s+KEY/i.test(cl)) res.push('ALTER TABLE ' + t2 + ' ' + fkClean(cl.replace(new RegExp('(FOREIGN\\s+KEY)\\s*' + MY_ID + '\\s*\\(', 'i'), '$1 (')));
+          else if ((y = new RegExp('^(?:MODIFY|CHANGE)\\s+(?:COLUMN\\s+)?(' + MY_ID + ')\\s.*\\bAUTO_INCREMENT\\b', 'i').exec(cl))) identities.push({ t: t2, c: y[1] });
+          else if (/^AUTO_INCREMENT\s*=/i.test(cl)) { /* contador: nada a fazer */ }
+          else ignore('ALTER TABLE (outros)');
+        });
+        res.forEach(function (r) { out.push(myUnmask(r, mk.arr)); });
+        return;
+      }
+      if (/^CREATE\s+(UNIQUE\s+)?INDEX\b/i.test(s)) { out.push(myUnmask(myCols(s.replace(/\s+USING\s+\w+/ig, '')), mk.arr)); return; }
+      if (/^COMMENT\s+ON\b/i.test(s) || /^CREATE\s+SCHEMA\b/i.test(s)) { out.push(raw); return; }
+      var kw = (/^([A-Za-z]+(?:\s+(?:TABLE|TABLES|DATABASE|VIEW|TRIGGER|PROCEDURE|FUNCTION|INTO|TRANSACTION))?)/.exec(s) || ['', 'outro'])[1].toUpperCase().replace(/\s+/g, ' ');
+      ignore(kw);
+    });
+    return { sql: out.join(';\n') + (out.length ? ';' : ''), identities: identities, ignored: ign, extra: extra };
+  }
   function fromDDL(text) {
+    if (!looksLikeMySQL(text)) return fromDDLpg(text);
+    var pre = mysqlToPg(text);
+    var d = fromDDLpg(pre.sql);
+    var un = function (x) { return String(x).replace(/^"|"$/g, '').replace(/""/g, '"'); };
+    pre.identities.forEach(function (it) {
+      var parts = it.t.split('.'), tn = un(parts[parts.length - 1]), cn = un(it.c);
+      ((d.json && d.json.tables) || []).forEach(function (t) { if (t.name === tn) (t.cols || []).forEach(function (c) { if (c.name === cn && !c.identity) c.identity = 'BY DEFAULT'; }); });
+    });
+    var notes = [{ path: '(SQL)', message: 'Arquivo reconhecido como MySQL/MariaDB e convertido para PostgreSQL (tipos, AUTO_INCREMENT, índices e comentários).' }];
+    var ig = Object.keys(pre.ignored);
+    if (ig.length) notes.push({ path: '(SQL)', message: 'Comandos que não descrevem estrutura foram ignorados: ' + ig.map(function (k) { return k + ' (' + pre.ignored[k] + ')'; }).join(', ') + '.' });
+    if (pre.extra.fulltext) notes.push({ path: '(SQL)', message: pre.extra.fulltext + ' índice(s) FULLTEXT/SPATIAL não têm equivalente direto e ficaram de fora.' });
+    if (pre.extra.onUpdate) notes.push({ path: '(SQL)', message: pre.extra.onUpdate + ' coluna(s) tinham "ON UPDATE CURRENT_TIMESTAMP"; no PostgreSQL isso se faz com trigger, então a cláusula foi retirada.' });
+    if (pre.extra.zeroDate) notes.push({ path: '(SQL)', message: pre.extra.zeroDate + ' DEFAULT de data zerada (0000-00-00) foram retirados; o PostgreSQL não aceita essa data.' });
+    d.notes = notes.concat(d.notes || []);
+    return d;
+  }
+  function fromDDLpg(text) {
     var notes = [], warnings = [], ignored = 0;
     function warn(msg) { warnings.push({ path: '(SQL)', message: msg }); return null; }
     var tabs = [], enums = [], schemas = [], idxs = [], parts = [], coms = [], trgs = [], funcs = [];
