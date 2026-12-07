@@ -77,6 +77,7 @@ textarea.code{flex:1;width:100%;border:none;border-radius:0;background:var(--cod
 .tb:active{cursor:grabbing}
 .tb .body{fill:var(--panel);stroke:var(--line);stroke-width:1.2}
 .tb.sel .body{stroke:var(--accent);stroke-width:2}
+.tb.msel .body{stroke:var(--accent);stroke-width:3;stroke-dasharray:7 4}
 .tb .hd{fill:var(--accent)}
 .tb .ht{fill:var(--accent-ink);font:600 13px system-ui,sans-serif}
 .tb .hs{fill:var(--accent-ink);opacity:.7;font:10px system-ui,sans-serif}
@@ -589,6 +590,11 @@ document.addEventListener('keydown',e=>{
   if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||e.target.isContentEditable)return;
   const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
   if((e.key==='Delete'||e.key==='Backspace')&&!mod&&selSh){e.preventDefault();excluirForma(selSh);return}
+  if((e.key==='Delete'||e.key==='Backspace')&&!mod&&tabelasMarcadas().length>1){
+    e.preventDefault();const ms=tabelasMarcadas();
+    confirmDel('as '+ms.length+' tabelas marcadas ('+ms.map(t=>t.name).join(', ')+') e tudo que está nelas',()=>{histBefore(null);S.tables=S.tables.filter(x=>!multi.has(x.id));multi.clear();prune();sel=null;closePop();renderAll()});
+    return;
+  }
   if((e.key==='Delete'||e.key==='Backspace')&&!mod&&sel!==null&&sel!==MODEL&&tOf(sel)){
     e.preventDefault();
     /* colunas marcadas com Ctrl+clique: exclui só elas, não a tabela */
@@ -601,7 +607,8 @@ document.addEventListener('keydown',e=>{
     confirmDel(delLabel('delT'),()=>act('delT'));
     return;
   }
-  if(mod&&!e.shiftKey&&k==='c'&&sel!==null&&sel!==MODEL&&tOf(sel)){if(colSel.size&&colSelTid===sel)copiarColunas(tOf(sel));else copiarTabela(tOf(sel))}
+  if(mod&&!e.shiftKey&&k==='c'&&tabelasMarcadas().length>1){copiarTabelas(tabelasMarcadas())}
+  else if(mod&&!e.shiftKey&&k==='c'&&sel!==null&&sel!==MODEL&&tOf(sel)){if(colSel.size&&colSelTid===sel)copiarColunas(tOf(sel));else copiarTabela(tOf(sel))}
   else if(mod&&!e.shiftKey&&k==='z'){e.preventDefault();undo()}
   else if(mod&&(k==='y'||(e.shiftKey&&k==='z'))){e.preventDefault();redo()}
 });
@@ -942,6 +949,7 @@ function fitZoom(){
   panX=aw/2-ctr.x*zoom;panY=ah/2-ctr.y*zoom;
 }
 function renderDiagram(){
+  tabelasMarcadas();
   if(colSelTid!==sel){colSel.clear();colSelTid=sel}
   layoutSchemas(false);
   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
@@ -1005,7 +1013,7 @@ function renderDiagram(){
     const h=tH(t),nChk=(t.constraints||[]).filter(k=>k.kind==='check').length,nFk=(t.constraints||[]).filter(k=>k.kind==='fk').length,nTrg=(t.triggers||[]).length;
     const sub=[t.partition?'particionada':'',nChk?nChk+' check':'',nFk?nFk+' FK comp.':'',nTrg?nTrg+' trigger':''].filter(Boolean).join(' · ');
     const compFk=new Set();(t.constraints||[]).forEach(k=>{if(k.kind==='fk')k.cols.forEach(i=>compFk.add(i))});
-    o+=`<g class="tb ${t.id===sel?'sel':''}" data-id="${t.id}" transform="translate(${t.x},${t.y})">
+    o+=`<g class="tb ${t.id===sel?'sel':''}${multi.has(t.id)?' msel':''}" data-id="${t.id}" transform="translate(${t.x},${t.y})">
       <rect class="body" width="${W}" height="${h}" rx="7"/>
       <path class="hd" d="M0,7 a7,7 0 0 1 7,-7 h${W-14} a7,7 0 0 1 7,7 v${HH-7} h-${W} z"/>
       <text class="ht" x="12" y="${sub?15:21}">${esc(t.name)}</text>
@@ -1040,7 +1048,9 @@ $('#svg').addEventListener('pointerdown',e=>{
   if(e.button!==0||e.target.closest('[data-a]'))return;
   const g=e.target.closest('.tb');if(!g)return;
   const t=tOf(g.dataset.id);if(!t)return;
-  drag={id:t.id,sx:e.clientX,sy:e.clientY,ox:t.x,oy:t.y,moved:false};
+  drag={id:t.id,sx:e.clientX,sy:e.clientY,ox:t.x,oy:t.y,moved:false,ctrl:e.ctrlKey||e.metaKey};
+  /* arrastar uma tabela marcada leva todas as marcadas juntas */
+  if(multi.has(t.id))drag.grupo=tabelasMarcadas().filter(o=>o.id!==t.id).map(o=>({id:o.id,ox:o.x,oy:o.y}));
   e.preventDefault();
 });
 window.addEventListener('pointermove',e=>{
@@ -1050,11 +1060,23 @@ window.addEventListener('pointermove',e=>{
   if(!drag.moved)return;
   if(!drag.hist){histBefore(null);drag.hist=true}
   t.x=Math.round(drag.ox+dx);t.y=Math.round(drag.oy+dy);
+  (drag.grupo||[]).forEach(g=>{const o=tOf(g.id);if(o){o.x=Math.round(g.ox+dx);o.y=Math.round(g.oy+dy)}});
   renderDiagram();
 });
 window.addEventListener('pointerup',()=>{
   if(!drag)return;
-  const id=drag.id,moved=drag.moved;drag=null;
+  const id=drag.id,moved=drag.moved,ctrl=drag.ctrl;drag=null;
+  if(ctrl&&!moved){
+    /* Ctrl+clique: marca/desmarca a tabela; a que já estava selecionada entra junto */
+    tabelasMarcadas();
+    if(!multi.size&&sel!==null&&sel!==MODEL&&sel!==id&&tOf(sel))multi.add(sel);
+    if(multi.has(id))multi.delete(id);else multi.add(id);
+    colSel.clear();closePop();renderDiagram();
+    const n=tabelasMarcadas().length;
+    setNotice(n?n+' tabela(s) marcada(s). Ctrl+C copia todas; Ctrl+V cola aqui ou em outra arquitetura; Delete exclui.':'');renderOut(true);
+    return;
+  }
+  if(!moved&&multi.size){multi.clear()}
   if(sel!==id){sel=id;closePop();renderEditor()}
   renderDiagram();if(moved)renderOut(true);
 });
@@ -1062,6 +1084,7 @@ window.addEventListener('pointerup',()=>{
 $('#canvas').addEventListener('pointerdown',e=>{
   if(e.button!==0||e.target.closest('.tb,[data-a],[data-rel],#pop,#relp,.shp,.shrz'))return;
   if(selSh){selSh=null;renderDiagram()}
+  if(multi.size){multi.clear();renderDiagram()}
   if(sel===null)return;
   sel=null;closePop();renderEditor();renderDiagram();
 });
@@ -1263,6 +1286,7 @@ window.addEventListener('scroll',()=>{etip.hidden=true},true);
 
 /* ---------- copiar e colar tabela (Ctrl+C / Ctrl+V) ---------- */
 let CLIP=null;
+const multi=new Set(); /* tabelas marcadas com Ctrl+clique */
 const cloneJ=x=>JSON.parse(JSON.stringify(x));
 let pendingTableCopy=false;
 const CLIP_TAG='MADB-TABELA:';
@@ -1280,11 +1304,12 @@ document.addEventListener('paste',e=>{
   if(!txt.startsWith(CLIP_TAG))return;
   e.preventDefault();
   let obj=null;try{obj=JSON.parse(txt.slice(CLIP_TAG.length))}catch(_){}
-  if(!obj||!obj.cols){setNotice('Não consegui colar: a área de transferência não tem uma tabela válida do MADB.');renderOut(true);return}
+  if(!obj||!(obj.cols||(obj.multi&&Array.isArray(obj.tables)&&obj.tables.length))){setNotice('Não consegui colar: a área de transferência não tem uma tabela válida do MADB.');renderOut(true);return}
   colarDeClipboard(obj);
 });
-function copiarTabela(t){
-  pendingTableCopy=true;setTimeout(()=>{pendingTableCopy=false},0);
+/* o que vai para a área de transferência de UMA tabela: ela, as tabelas que ela referencia (ext),
+   quem referencia ela (inc), e os enums/funções que ela usa */
+function clipDe(t){
   const ext={};
   const note=(tid,cid)=>{
     if(tid===t.id)return;
@@ -1294,14 +1319,40 @@ function copiarTabela(t){
   };
   t.cols.forEach(c=>{if(c.ref)note(c.ref.t,c.ref.c)});
   (t.constraints||[]).forEach(k=>{if(k.kind==='fk'){note(k.ref.t);k.ref.cols.forEach(cid=>note(k.ref.t,cid))}});
+  /* relacionamentos que CHEGAM nesta tabela, guardados por nome */
+  const inc=[];
+  S.tables.forEach(o=>{
+    if(o.id===t.id)return;
+    const base={schema:o.schema||'public',name:o.name};
+    o.cols.forEach(c=>{if(c.ref&&c.ref.t===t.id){const a=cOf(t,c.ref.c);if(a)inc.push(Object.assign({col:c.name,alvo:a.name,del:c.del||'NO ACTION'},base))}});
+    (o.constraints||[]).forEach(k=>{
+      if(k.kind!=='fk'||!k.ref||k.ref.t!==t.id)return;
+      const lc=k.cols.map(id=>(cOf(o,id)||{}).name),rc=k.ref.cols.map(id=>(cOf(t,id)||{}).name);
+      if(lc.some(x=>!x)||rc.some(x=>!x))return;
+      const kk=cloneJ(k);delete kk.id;delete kk.cols;delete kk.ref;
+      inc.push(Object.assign({k:kk,cols:lc,alvos:rc},base));
+    });
+  });
   const tipos=new Set(t.cols.map(c=>c.type));
   const enums=S.enums.filter(e=>tipos.has(e.name)||tipos.has((e.schema||'public')+'.'+e.name)).map(cloneJ);
   const usadas=new Set((t.triggers||[]).map(g=>g.function));
   const funcs=(S.functions||[]).filter(f=>usadas.has(f.schema+'.'+f.name)).map(cloneJ);
-  CLIP=cloneJ(t);CLIP.ext=ext;CLIP.enums=enums;CLIP.funcs=funcs;CLIP.origem={wsId:DB.active,wsName:cur().name};
-  pendingText=CLIP_TAG+JSON.stringify(CLIP);
-  setNotice('Tabela "'+t.name+'" copiada. Use Ctrl+V aqui ou em outra guia/arquitetura.');renderOut(true);
+  const o=cloneJ(t);o.ext=ext;o.inc=inc;o.enums=enums;o.funcs=funcs;
+  return o;
 }
+function copiarTabelas(lista){
+  lista=lista.filter(Boolean);if(!lista.length)return;
+  pendingTableCopy=true;setTimeout(()=>{pendingTableCopy=false},0);
+  const origem={wsId:DB.active,wsName:cur().name};
+  if(lista.length===1){CLIP=clipDe(lista[0]);CLIP.origem=origem}
+  else CLIP={multi:true,name:lista.length+' tabelas',tables:lista.map(clipDe),origem:origem};
+  pendingText=CLIP_TAG+JSON.stringify(CLIP);
+  setNotice(lista.length===1?'Tabela "'+lista[0].name+'" copiada. Use Ctrl+V aqui ou em outra guia/arquitetura.'
+    :lista.length+' tabelas copiadas ('+lista.map(t=>t.name).join(', ')+'). Use Ctrl+V aqui ou em outra guia/arquitetura.');renderOut(true);
+}
+function copiarTabela(t){copiarTabelas([t])}
+/* tabelas marcadas com Ctrl+clique (some as que já não existem) */
+function tabelasMarcadas(){if(multi.ws!==DB.active){multi.clear();multi.ws=DB.active}[...multi].forEach(id=>{if(!tOf(id))multi.delete(id)});return S.tables.filter(t=>multi.has(t.id))}
 /* posição livre mais perto da tabela de origem: direita, abaixo, esquerda, acima e depois anéis maiores */
 function acharVaga(src,h){
   const bateu=(x,y)=>S.tables.some(o=>o.x!=null&&o.y!=null&&x<o.x+W+30&&x+W+30>o.x&&y<o.y+tH(o)+30&&y+h+30>o.y);
@@ -1341,87 +1392,149 @@ function revelar(t,cid){
   else if((top+alt)*zoom+panY>v.ch-m){const py=v.ch-m-(top+alt)*zoom;panY=top*zoom+py<m?m-top*zoom:py}
   renderDiagram();applyView();
 }
-/* colagem vinda da área de transferência: pede confirmação quando a tabela veio de outra arquitetura */
+/* colagem vinda da área de transferência: pede confirmação quando veio de outra arquitetura */
 function colarDeClipboard(obj){
   CLIP=obj;
   if(obj.origem&&obj.origem.wsId===DB.active){colarTabela();return}
   const origem=obj.origem?obj.origem.wsName:'outra arquitetura';
-  const ext=obj.ext||{};
-  const ausentes=[...new Set(Object.values(ext).filter(ex=>!S.tables.some(x=>(x.schema||'public')===ex.schema&&x.name===ex.name)).map(ex=>ex.schema+'.'+ex.name))];
-  const novosEnums=(obj.enums||[]).filter(e=>!S.enums.some(x=>x.name===e.name&&(x.schema||'public')===(e.schema||'public'))).map(e=>e.name);
-  let msg='Você copiou "'+obj.name+'" da arquitetura "'+origem+'" e vai colar em "'+cur().name+'".';
-  if(ausentes.length)msg+=' As FKs para '+ausentes.join(', ')+' serão removidas, porque essas tabelas não existem aqui.';
-  if(novosEnums.length)msg+=' Serão criados os enums: '+novosEnums.join(', ')+'.';
+  const lista=obj.multi?obj.tables:[obj];
+  const noGrupo=new Set(lista.map(s=>(s.schema||'public')+'.'+s.name));
+  const existe=(sc,nm)=>S.tables.some(x=>(x.schema||'public')===sc&&x.name===nm);
+  const aus=new Set(),novos=new Set();let religar=0;
+  lista.forEach(s=>{
+    Object.values(s.ext||{}).forEach(ex=>{const k=ex.schema+'.'+ex.name;if(!noGrupo.has(k)&&!existe(ex.schema,ex.name))aus.add(k)});
+    (s.enums||[]).forEach(e=>{if(!S.enums.some(x=>x.name===e.name&&(x.schema||'public')===(e.schema||'public')))novos.add(e.name)});
+    if(!existe(s.schema||'public',s.name))(s.inc||[]).forEach(i=>{if(!noGrupo.has(i.schema+'.'+i.name)&&existe(i.schema,i.name))religar++});
+  });
+  let msg=(lista.length===1?'Você copiou "'+lista[0].name+'"':'Você copiou '+lista.length+' tabelas ('+lista.map(s=>s.name).join(', ')+')')+' da arquitetura "'+origem+'" e vai colar em "'+cur().name+'".';
+  if(aus.size)msg+=' As FKs para '+[...aus].join(', ')+' serão removidas, porque essas tabelas não existem aqui.';
+  if(religar)msg+=' '+religar+' relacionamento(s) de tabelas daqui que apontavam para '+(lista.length===1?'ela':'elas')+' serão refeitos.';
+  if(novos.size)msg+=' Serão criados os enums: '+[...novos].join(', ')+'.';
   msg+=' Você tem certeza?';
-  openModal({title:'Colar tabela de outra arquitetura?',input:false,ok:'Sim, colar',msg:msg,onOk:()=>colarTabela()});
+  openModal({title:lista.length===1?'Colar tabela de outra arquitetura?':'Colar tabelas de outra arquitetura?',input:false,ok:'Sim, colar',msg:msg,onOk:()=>colarTabela()});
 }
 function colarTabela(){
   const src=CLIP;if(!src)return;
+  const lista=src.multi?src.tables:[src];if(!lista.length)return;
   histBefore(null);
   const avisos=[];
-  /* enums e funções usados pela tabela: criados aqui se ainda não existirem */
-  (src.enums||[]).forEach(e=>{
-    if(!S.enums.some(x=>x.name===e.name&&(x.schema||'public')===(e.schema||'public')))
-      S.enums.push(Object.assign(cloneJ(e),{id:MADB.newId(S,'enum')}));
-  });
-  S.functions=S.functions||[];
-  (src.funcs||[]).forEach(f=>{
-    if(!S.functions.some(x=>x.name===f.name&&(x.schema||'public')===(f.schema||'public')))
-      S.functions.push(Object.assign(cloneJ(f),{id:MADB.newId(S,'function')}));
-  });
-  const sc=src.schema||'public';
-  const taken=new Set(S.tables.filter(x=>(x.schema||'public')===sc).map(x=>x.name));
-  let nm=src.name+'_copia',k=2;while(taken.has(nm))nm=src.name+'_copia'+(k++);
-  const t={id:MADB.newId(S,'table'),name:nm,schema:src.schema,x:null,y:null,cols:[]};
-  if(src.comment)t.comment=src.comment;
-  S.tables.push(t);
-  /* tabela de destino de uma referência: procurada pelo nome nesta arquitetura */
-  const resolve=(tid,cid)=>{
-    const ex=src.ext[tid];if(!ex)return null;
-    const tt=S.tables.find(x=>x!==t&&(x.schema||'public')===ex.schema&&x.name===ex.name);if(!tt)return null;
-    const cc=tt.cols.find(c=>c.name===ex.cols[cid]);return cc?{t:tt.id,c:cc.id}:null;
-  };
-  const cmap={};
-  src.cols.forEach(c=>{
-    const id=MADB.newId(S,'col',t);cmap[c.id]=id;const o=Object.assign(cloneJ(c),{id});
-    if(o.ref){
-      if(o.ref.t===src.id)o.ref={t:t.id,c:cmap[o.ref.c]||o.ref.c};
-      else{const r=resolve(o.ref.t,o.ref.c);if(r)o.ref=r;else{avisos.push('FK de '+c.name+' removida (destino não existe aqui)');o.ref=null;o.del='NO ACTION'}}
-    }
-    t.cols.push(o);
-  });
-  if(src.constraints){t.constraints=[];src.constraints.forEach(kc=>{
-    const o=cloneJ(kc);
-    if(o.kind==='fk'){
-      if(o.ref.t===src.id){o.ref.t=t.id;o.ref.cols=o.ref.cols.map(id=>cmap[id]||id)}
-      else{const rs=o.ref.cols.map(cid=>resolve(o.ref.t,cid));
-        if(rs.some(r=>!r)){avisos.push('restrição '+(o.name||'FK')+' removida (destino não existe aqui)');return}
-        o.ref={t:rs[0].t,cols:rs.map(r=>r.c)}}
-    }
-    o.id=MADB.newId(S,'constraint',t);
-    if(o.cols)o.cols=o.cols.map(id=>cmap[id]||id);
-    t.constraints.push(o);
-  });if(!t.constraints.length)delete t.constraints}
-  if(src.indexes){t.indexes=[];src.indexes.forEach(x=>{
-    const o=cloneJ(x);o.id=MADB.newId(S,'index',t);
-    o.cols=o.cols.map(e=>e.c?Object.assign(e,{c:cmap[e.c]||e.c}):e);
-    t.indexes.push(o)})}
-  if(src.triggers){t.triggers=[];src.triggers.forEach(g=>{const o=cloneJ(g);o.id=MADB.newId(S,'trigger',t);t.triggers.push(o)})}
-  if(src.partition){t.partition=cloneJ(src.partition);t.partition.cols=t.partition.cols.map(id=>cmap[id]||id)}
-  if(src.partitions){t.partitions=[];src.partitions.forEach(p=>{const o=cloneJ(p);o.id=MADB.newId(S,'partition',t);o.name=p.name+'_copia';t.partitions.push(o)})}
-  /* tabela de outra arquitetura: o id pode existir aqui com outro significado, então não usa a posição dela */
   const deOutra=!src.origem||src.origem.wsId!==DB.active;
-  const orig=deOutra?null:tOf(src.id);
-  /* cola ao lado da original só se ela estiver na tela; senão, no meio do que está sendo visto */
-  const v=vistaAtual(),h=tH(t);
-  const naTela=o=>o&&o.x!=null&&o.x+W>v.x&&o.x<v.x+v.w&&o.y+tH(o)>v.y&&o.y<v.y+v.h;
-  let vaga=naTela(orig)?acharVaga(orig,h):null;
-  if(!vaga||vaga.x+W<v.x||vaga.x>v.x+v.w||vaga.y+Math.min(h,60)<v.y||vaga.y>v.y+v.h)vaga=vagaNaVista(h);
-  t.x=vaga.x;t.y=vaga.y;
-  sel=t.id;closePop();renderAll();revelar(t);
-  setNotice('Tabela colada: '+nm+(avisos.length?' · '+avisos.join('; '):' (posicione onde quiser)'));renderOut(true);
+  S.functions=S.functions||[];
+  /* 1) cria as tabelas e as colunas (as referências ficam para o passo 2, quando todas já existem) */
+  const feitas=[],mapa={},novas=new Set();
+  lista.forEach(s=>{
+    (s.enums||[]).forEach(e=>{
+      if(!S.enums.some(x=>x.name===e.name&&(x.schema||'public')===(e.schema||'public')))
+        S.enums.push(Object.assign(cloneJ(e),{id:MADB.newId(S,'enum')}));
+    });
+    (s.funcs||[]).forEach(f=>{
+      if(!S.functions.some(x=>x.name===f.name&&(x.schema||'public')===(f.schema||'public')))
+        S.functions.push(Object.assign(cloneJ(f),{id:MADB.newId(S,'function')}));
+    });
+    const sc=s.schema||'public';
+    const taken=new Set(S.tables.filter(x=>(x.schema||'public')===sc).map(x=>x.name));
+    /* mantém o nome original quando ele está livre aqui; só vira _copia se já existir */
+    let nm=s.name,k=2;if(taken.has(nm)){nm=s.name+'_copia';while(taken.has(nm))nm=s.name+'_copia'+(k++)}
+    const t={id:MADB.newId(S,'table'),name:nm,schema:s.schema,x:null,y:null,cols:[]};
+    if(s.comment)t.comment=s.comment;
+    S.tables.push(t);novas.add(t);
+    const cmap={};
+    s.cols.forEach(c=>{const id=MADB.newId(S,'col',t);cmap[c.id]=id;t.cols.push(Object.assign(cloneJ(c),{id}))});
+    const f={s:s,t:t,cmap:cmap};feitas.push(f);mapa[s.id]=f;
+  });
+  /* 2) referências: tabela colada junto > mesma tabela desta arquitetura > tabela daqui com o mesmo nome */
+  feitas.forEach(f=>{
+    const s=f.s,t=f.t,cmap=f.cmap;
+    const resolve=(tid,cid)=>{
+      const g=mapa[tid];if(g)return g.cmap[cid]?{t:g.t.id,c:g.cmap[cid]}:null;
+      if(!deOutra){const o=tOf(tid);if(o&&!novas.has(o)&&cOf(o,cid))return {t:o.id,c:cid}}
+      const ex=(s.ext||{})[tid];if(!ex)return null;
+      const tt=S.tables.find(x=>!novas.has(x)&&(x.schema||'public')===ex.schema&&x.name===ex.name);if(!tt)return null;
+      const cc=tt.cols.find(c=>c.name===ex.cols[cid]);return cc?{t:tt.id,c:cc.id}:null;
+    };
+    t.cols.forEach(o=>{
+      if(!o.ref)return;
+      const r=resolve(o.ref.t,o.ref.c);
+      if(r)o.ref=r;else{avisos.push('FK de '+t.name+'.'+o.name+' removida (destino não existe aqui)');o.ref=null;o.del='NO ACTION'}
+    });
+    if(s.constraints){t.constraints=[];s.constraints.forEach(kc=>{
+      const o=cloneJ(kc);
+      if(o.kind==='fk'){
+        const rs=o.ref.cols.map(cid=>resolve(o.ref.t,cid));
+        if(rs.some(r=>!r)){avisos.push('restrição '+(o.name||'FK')+' removida (destino não existe aqui)');return}
+        o.ref={t:rs[0].t,cols:rs.map(r=>r.c)};
+      }
+      o.id=MADB.newId(S,'constraint',t);
+      if(o.cols)o.cols=o.cols.map(id=>cmap[id]||id);
+      t.constraints.push(o);
+    });if(!t.constraints.length)delete t.constraints}
+    if(s.indexes){t.indexes=[];s.indexes.forEach(x=>{
+      const o=cloneJ(x);o.id=MADB.newId(S,'index',t);
+      o.cols=o.cols.map(e=>e.c?Object.assign(e,{c:cmap[e.c]||e.c}):e);
+      t.indexes.push(o)})}
+    if(s.triggers){t.triggers=[];s.triggers.forEach(g=>{const o=cloneJ(g);o.id=MADB.newId(S,'trigger',t);t.triggers.push(o)})}
+    if(s.partition){t.partition=cloneJ(s.partition);t.partition.cols=t.partition.cols.map(id=>cmap[id]||id)}
+    if(s.partitions){t.partitions=[];s.partitions.forEach(p=>{const o=cloneJ(p);o.id=MADB.newId(S,'partition',t);o.name=t.name===s.name?p.name:p.name+'_copia';t.partitions.push(o)})}
+  });
+  /* 3) quem apontava para a original: tabelas daqui, achadas pelo nome, voltam a apontar para a colada.
+        Só quando ela entrou com o nome original (numa cópia "_copia" a original continua sendo o destino). */
+  let religados=0;
+  feitas.forEach(f=>{
+    const s=f.s,t=f.t;if(t.name!==s.name)return;
+    (s.inc||[]).forEach(i=>{
+      const o=S.tables.find(x=>!novas.has(x)&&(x.schema||'public')===i.schema&&x.name===i.name);if(!o)return;
+      if(i.col){
+        const c=o.cols.find(x=>x.name===i.col),a=t.cols.find(x=>x.name===i.alvo);
+        if(c&&a&&!c.ref){c.ref={t:t.id,c:a.id};c.del=i.del||'NO ACTION';religados++}
+      }else if(i.k){
+        const lc=i.cols.map(n=>o.cols.find(x=>x.name===n)),rc=i.alvos.map(n=>t.cols.find(x=>x.name===n));
+        if(lc.some(x=>!x)||rc.some(x=>!x))return;
+        o.constraints=o.constraints||[];
+        const ids=lc.map(x=>x.id).join(',');
+        if(o.constraints.some(k=>k.kind==='fk'&&k.cols.join(',')===ids))return;
+        o.constraints.push(Object.assign(cloneJ(i.k),{id:MADB.newId(S,'constraint',o),kind:'fk',cols:lc.map(x=>x.id),ref:{t:t.id,cols:rc.map(x=>x.id)}}));religados++;
+      }
+    });
+  });
+  /* 4) posição */
+  const v=vistaAtual();
+  if(feitas.length===1){
+    const t=feitas[0].t,h=tH(t);
+    /* cola ao lado da original só se ela estiver na tela; senão, no meio do que está sendo visto */
+    const orig=deOutra?null:tOf(feitas[0].s.id);
+    const naTela=o=>o&&o.x!=null&&o.x+W>v.x&&o.x<v.x+v.w&&o.y+tH(o)>v.y&&o.y<v.y+v.h;
+    let vaga=naTela(orig)?acharVaga(orig,h):null;
+    if(!vaga||vaga.x+W<v.x||vaga.x>v.x+v.w||vaga.y+Math.min(h,60)<v.y||vaga.y>v.y+v.h)vaga=vagaNaVista(h);
+    t.x=vaga.x;t.y=vaga.y;
+  }else{
+    /* várias: mantém o desenho entre elas e põe o conjunto no meio da tela, na vaga livre mais próxima */
+    feitas.forEach((f,i)=>{f.rx=typeof f.s.x==='number'?f.s.x:i*(W+60);f.ry=typeof f.s.y==='number'?f.s.y:0});
+    const x0=Math.min(...feitas.map(f=>f.rx)),y0=Math.min(...feitas.map(f=>f.ry));
+    const bw=Math.max(...feitas.map(f=>f.rx+W))-x0,bh=Math.max(...feitas.map(f=>f.ry+tH(f.t)))-y0;
+    const bx=Math.round(v.x+v.w/2-bw/2),by=Math.round(v.y+v.h/2-Math.min(bh,v.h*0.8)/2);
+    const outras=S.tables.filter(o=>!novas.has(o)&&o.x!=null&&o.y!=null);
+    const bate=(dx,dy)=>feitas.some(f=>{const x=bx+dx+f.rx-x0,y=by+dy+f.ry-y0,h=tH(f.t);return outras.some(o=>x<o.x+W+30&&x+W+30>o.x&&y<o.y+tH(o)+30&&y+h+30>o.y)});
+    let dx=0,dy=0;
+    achar:for(let r=0;r<=12;r++)for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
+      if(Math.max(Math.abs(i),Math.abs(j))!==r)continue;
+      if(!bate(i*(bw+60),j*(bh+60))){dx=i*(bw+60);dy=j*(bh+60);break achar}
+    }
+    feitas.forEach(f=>{f.t.x=bx+dx+f.rx-x0;f.t.y=by+dy+f.ry-y0});
+  }
+  multi.clear();multi.ws=DB.active;
+  if(feitas.length===1)sel=feitas[0].t.id;else{sel=null;feitas.forEach(f=>multi.add(f.t.id))}
+  closePop();renderAll();
+  if(feitas.length===1)revelar(feitas[0].t);
+  else{
+    /* se o conjunto não coube inteiro na tela, leva a tela até ele */
+    const x1=Math.min(...feitas.map(f=>f.t.x)),y1=Math.min(...feitas.map(f=>f.t.y));
+    if(x1<v.x||y1<v.y||x1>v.x+v.w||y1>v.y+v.h)revelar(feitas[0].t);
+  }
+  const nomes=feitas.map(f=>f.t.name).join(', ');
+  setNotice((feitas.length===1?'Tabela colada: ':feitas.length+' tabelas coladas: ')+nomes
+    +(religados?' · '+religados+' relacionamento(s) de outras tabelas refeito(s)':'')
+    +(avisos.length?' · '+avisos.join('; '):(religados?'':' (posicione onde quiser)')));renderOut(true);
 }
-
 
 /* ---------- copiar e colar colunas selecionadas (Ctrl+C / Ctrl+V) ---------- */
 const CLIP_COL_TAG='MADB-COLUNAS:';
