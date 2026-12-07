@@ -14,6 +14,9 @@
 html,body{height:100%}
 body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column}
 header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.resumo{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.resumo span{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 9px;white-space:nowrap}
+.resumo b{color:var(--text);font-weight:650;margin-right:4px}
 header h1{font-size:16px;margin:0;font-weight:650;letter-spacing:.2px}
 header h1 span{color:var(--muted);font-weight:400;font-size:13px;margin-left:8px}
 .spacer{flex:1}
@@ -341,6 +344,7 @@ button:active:not(:disabled){transform:scale(.97)}
     <button id="bCode" class="sm ghost" data-tip="Mostrar ou ocultar o código gerado (SQL, Mermaid, JSON)">Código</button>
     <button id="bWsDel" class="sm ghost danger" data-tip="Excluir a arquitetura atual">Excluir</button>
   </div>
+  <div id="resumo" class="resumo" aria-label="Resumo da arquitetura atual"></div>
   <div class="spacer"></div>
   <div class="gsearch"><input type="text" id="gsQ" placeholder="Buscar tabela, coluna, schema, enum…  (Ctrl+F)" autocomplete="off"><div id="gsRes" class="gsres" hidden></div></div>
   <button id="bShare" class="sm" data-tip="Compartilhar esta arquitetura com um colega (edição em tempo real)">Compartilhar</button>
@@ -2701,8 +2705,17 @@ function vistaDoTexto(text){
 }
 const gen=()=>tab==='sql'?genSQL():tab==='mmd'?genMMD():tab==='mig'?genMig():genJSON();
 
+/* legenda do cabeçalho: números da arquitetura que está aberta */
+function renderResumo(){
+  const el=$('#resumo');if(!el)return;
+  const r=MADB.summary(S);
+  const sch=new Set((S.schemas||[]).map(x=>x.name));S.tables.forEach(t=>sch.add(t.schema||'public'));S.enums.forEach(e=>sch.add(e.schema||'public'));
+  const it=[[r.tables,'tabela','tabelas'],[sch.size,'schema','schemas'],[r.enums,'enum','enums'],[r.cols,'coluna','colunas'],[r.fks,'FK','FKs']];
+  el.innerHTML=it.map(([n,um,mais])=>'<span><b>'+n+'</b>'+(n===1?um:mais)+'</span>').join('');
+  el.dataset.tip='Resumo da arquitetura "'+cur().name+'"';
+}
 function renderOut(skipDiagram){
-  MADB.repair(S);
+  MADB.repair(S);renderResumo();
   if(!skipDiagram)renderDiagram();
   const ta=$('#code');
   if(document.activeElement!==ta||tab!=='json')ta.value=gen();
